@@ -40,9 +40,33 @@ async function bootstrap() {
 
   const game = new GameLogic(initialEngine, initialCount);
 
-  let physicsWorld: PhysicsWorld = await createPhysicsWorld(initialEngine);
-  for (const col of mrtScene.staticColliders) {
-    physicsWorld.createStaticBox(col);
+  const buildWorld = async (engine: PhysicsEngineType): Promise<PhysicsWorld> => {
+    const world = await createPhysicsWorld(engine);
+    try {
+      for (const col of mrtScene.staticColliders) {
+        world.createStaticBox(col);
+      }
+    } catch (err) {
+      world.dispose();
+      throw err;
+    }
+    return world;
+  };
+
+  let physicsWorld: PhysicsWorld;
+  let startupWarning: string | null = null;
+  try {
+    physicsWorld = await buildWorld(initialEngine);
+  } catch (err) {
+    // 指定引擎啟動失敗時退回另一引擎，不黑屏。
+    const fallbackEngine: PhysicsEngineType = initialEngine === 'jolt' ? 'rapier' : 'jolt';
+    console.error(`Failed to start ${initialEngine}, falling back to ${fallbackEngine}:`, err);
+    physicsWorld = await buildWorld(fallbackEngine);
+    game.engine = fallbackEngine;
+    startupWarning = `${initialEngine.toUpperCase()} 啟動失敗，已改用 ${fallbackEngine.toUpperCase()}`;
+    const url = new URL(window.location.href);
+    url.searchParams.set('engine', fallbackEngine);
+    window.history.replaceState({}, '', url.toString());
   }
 
   const passengerManager = new PassengerManager(physicsWorld);
@@ -86,26 +110,30 @@ async function bootstrap() {
       hud.showToast(`正在切換物理引擎至 ${nextEngine.toUpperCase()}...`, 2.0);
 
       try {
-        const nextUrl = new URL(window.location.href);
-        nextUrl.searchParams.set('engine', nextEngine);
-        window.history.replaceState({}, '', nextUrl.toString());
+        // 先完整建置新引擎，成功後才銷毀舊引擎；
+        // 失敗時舊引擎與乘客保持原狀，遊戲可繼續，不黑屏。
+        const nextWorld = await buildWorld(nextEngine);
 
         passengerManager.clear();
         physicsWorld.dispose();
-
-        physicsWorld = await createPhysicsWorld(nextEngine);
-        for (const col of mrtScene.staticColliders) {
-          physicsWorld.createStaticBox(col);
-        }
+        physicsWorld = nextWorld;
 
         game.engine = nextEngine;
         game.reset();
         passengerManager.setPhysicsWorld(physicsWorld);
         passengerManager.spawnPassengers(game.passengerCount);
+
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('engine', nextEngine);
+        window.history.replaceState({}, '', nextUrl.toString());
         hud.showToast(`已切換為 ${physicsWorld.displayName}`, 1.8);
       } catch (err) {
         console.error('Failed to switch physics engine:', err);
-        hud.showToast('物理引擎切換失敗', 2.5);
+        const detail = err instanceof Error ? err.message : String(err);
+        hud.showToast(
+          `物理引擎切換失敗，維持 ${game.engine.toUpperCase()}：${detail}`,
+          4.0,
+        );
       } finally {
         switchingEngine = false;
       }
@@ -122,6 +150,10 @@ async function bootstrap() {
       passengerManager.spawnPassengers(game.passengerCount);
     },
   });
+
+  if (startupWarning) {
+    hud.showToast(startupWarning, 4.0);
+  }
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {

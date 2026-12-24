@@ -165,10 +165,24 @@ export class JoltPhysicsWorld implements PhysicsWorld {
       spec.halfExtents.y,
       spec.halfExtents.z,
     );
-    const shapeSettings = new Jolt.BoxShapeSettings(halfExt);
+    // Jolt Box 預設 convex radius 為 0.05，必須小於最小 half extent；
+    // 扶手桿 half extent 只有 0.03，未指定會建立無效 shape，
+    // 之後 CreateAndAddBody 會在 WASM 內 memory access out of bounds。
+    const minHalfExtent = Math.min(
+      spec.halfExtents.x,
+      spec.halfExtents.y,
+      spec.halfExtents.z,
+    );
+    const convexRadius = Math.min(0.05, minHalfExtent * 0.9);
+    const shapeSettings = new Jolt.BoxShapeSettings(halfExt, convexRadius);
     Jolt.destroy(halfExt);
 
     const shapeResult = shapeSettings.Create();
+    if (shapeResult.HasError()) {
+      const message = String(shapeResult.GetError());
+      Jolt.destroy(shapeSettings);
+      throw new Error(`Jolt static box shape 建立失敗: ${message}`);
+    }
     const shape = shapeResult.Get();
     Jolt.destroy(shapeSettings);
 
@@ -215,6 +229,11 @@ export class JoltPhysicsWorld implements PhysicsWorld {
           : new Jolt.CapsuleShapeSettings(part.halfHeight, part.radius);
 
       const shapeResult = shapeSettings.Create();
+      if (shapeResult.HasError()) {
+        const message = String(shapeResult.GetError());
+        Jolt.destroy(shapeSettings);
+        throw new Error(`Jolt ragdoll shape 建立失敗 (${part.key}): ${message}`);
+      }
       const shape = shapeResult.Get();
       Jolt.destroy(shapeSettings);
 
