@@ -1,0 +1,207 @@
+import * as THREE from 'three';
+import { GameLogic } from './game/GameLogic';
+import { PassengerManager } from './passengers/PassengerManager';
+import { createPhysicsWorld, parseEngineFromUrl, type PhysicsWorld } from './physics';
+import { createMrtScene } from './scene/MrtScene';
+import './style.css';
+import type {
+  GameActionType,
+  PassengerCountOption,
+  PhysicsEngineType,
+  Vec3,
+} from './types';
+import { HudOverlay } from './ui/HudOverlay';
+
+async function bootstrap() {
+  const appEl = document.getElementById('app');
+  if (!appEl) throw new Error('Missing #app element');
+
+  const initialEngine = parseEngineFromUrl();
+  const initialCount: PassengerCountOption = 18;
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  appEl.appendChild(renderer.domElement);
+
+  const mrtScene = createMrtScene();
+
+  const onResize = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    mrtScene.camera.aspect = w / Math.max(1, h);
+    mrtScene.camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  };
+  window.addEventListener('resize', onResize);
+  onResize();
+
+  const game = new GameLogic(initialEngine, initialCount);
+
+  let physicsWorld: PhysicsWorld = await createPhysicsWorld(initialEngine);
+  for (const col of mrtScene.staticColliders) {
+    physicsWorld.createStaticBox(col);
+  }
+
+  const passengerManager = new PassengerManager(physicsWorld);
+  mrtScene.scene.add(passengerManager.rootGroup);
+  passengerManager.spawnPassengers(initialCount);
+
+  let switchingEngine = false;
+
+  const projectToScreen = (pos: Vec3): { x: number; y: number } => {
+    const v = new THREE.Vector3(pos.x, pos.y, pos.z);
+    v.project(mrtScene.camera);
+    return {
+      x: (v.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+    };
+  };
+
+  const handleAction = (action: GameActionType) => {
+    if (switchingEngine) return;
+    const res = game.triggerAction(action);
+    if (!res.accepted) return;
+
+    if (res.hint) {
+      hud.showToast(res.hint, 1.8);
+      return;
+    }
+
+    const { newlyKnocked } = passengerManager.applyTrainInertialEvent(
+      res.forceRatio,
+      res.directionX,
+      res.impulsePerKg,
+    );
+    game.recordKnockdowns(newlyKnocked, 0, 0);
+  };
+
+  const hud = new HudOverlay(appEl, {
+    onAction: handleAction,
+    onSwitchEngine: async (nextEngine: PhysicsEngineType) => {
+      if (switchingEngine || nextEngine === game.engine) return;
+      switchingEngine = true;
+      hud.showToast(`正在切換物理引擎至 ${nextEngine.toUpperCase()}...`, 2.0);
+
+      try {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('engine', nextEngine);
+        window.history.replaceState({}, '', nextUrl.toString());
+
+        passengerManager.clear();
+        physicsWorld.dispose();
+
+        physicsWorld = await createPhysicsWorld(nextEngine);
+        for (const col of mrtScene.staticColliders) {
+          physicsWorld.createStaticBox(col);
+        }
+
+        game.engine = nextEngine;
+        game.reset();
+        passengerManager.setPhysicsWorld(physicsWorld);
+        passengerManager.spawnPassengers(game.passengerCount);
+        hud.showToast(`已切換為 ${physicsWorld.displayName}`, 1.8);
+      } catch (err) {
+        console.error('Failed to switch physics engine:', err);
+        hud.showToast('物理引擎切換失敗', 2.5);
+      } finally {
+        switchingEngine = false;
+      }
+    },
+    onChangePassengerCount: (count: PassengerCountOption) => {
+      if (switchingEngine || count === game.passengerCount) return;
+      game.passengerCount = count;
+      game.reset();
+      passengerManager.spawnPassengers(count);
+      hud.showToast(`已調整乘客人數為 ${count} 人`, 1.5);
+    },
+    onRestart: () => {
+      game.reset();
+      passengerManager.spawnPassengers(game.passengerCount);
+    },
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      handleAction('emergency');
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      handleAction('accelerate');
+    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      handleAction('decelerate');
+    }
+  });
+
+  // Main Loop with smoothed FPS & physics step ms telemetry
+  let lastTime = performance.now();
+  let fpsSmoothed = 60;
+  let stepMsSmoothed = 0;
+
+  const tick = (now: number) => {
+    requestAnimationFrame(tick);
+
+    const rawDt = (now - lastTime) / 1000;
+    lastTime = now;
+    const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+
+    const instFps = 1 / Math.max(rawDt, 0.001);
+    fpsSmoothed = fpsSmoothed * 0.9 + instFps * 0.1;
+
+    if (!switchingEngine) {
+      const swayZ = game.visualAccelGs;
+      passengerManager.updatePreStep(dt, swayZ);
+
+      const stepMs = physicsWorld.step(dt);
+      stepMsSmoothed = stepMsSmoothed * 0.85 + stepMs * 0.15;
+
+      const { scoreEvents, chainKnockdowns } = passengerManager.updatePostStep(dt);
+
+      let maxChainSeen = 0;
+      for (const ev of scoreEvents) {
+        game.addScore(ev.points);
+        const screen = projectToScreen(ev.worldPos);
+        const label =
+          ev.chainMultiplier > 1
+            ? `連鎖 x${ev.chainMultiplier}! +${ev.points}`
+            : `+${ev.points}`;
+        hud.spawnFloatingText(screen.x, screen.y, label, ev.chainMultiplier > 1);
+        if (ev.chainMultiplier > 1) {
+          maxChainSeen = Math.max(maxChainSeen, Math.round(Math.log2(ev.chainMultiplier)));
+        }
+      }
+
+      if (chainKnockdowns > 0) {
+        game.recordKnockdowns(0, chainKnockdowns, Math.max(1, maxChainSeen));
+      }
+
+      const activeDowned =
+        passengerManager.getActiveRagdollCount() + passengerManager.getQueuedCount();
+      game.stepTimers(dt, activeDowned);
+    }
+
+    mrtScene.update(dt, game.speedKmh, game.visualAccelGs, game.cameraShake);
+    renderer.render(mrtScene.scene, mrtScene.camera);
+
+    const snapshot = game.getSnapshot(
+      fpsSmoothed,
+      stepMsSmoothed,
+      passengerManager.getActiveRagdollCount(),
+      passengerManager.getQueuedCount(),
+    );
+    hud.update(snapshot, game.cooldowns, dt);
+  };
+
+  requestAnimationFrame(tick);
+}
+
+bootstrap().catch((err) => {
+  console.error('Bootstrap error:', err);
+  const appEl = document.getElementById('app');
+  if (appEl) {
+    appEl.innerHTML = `<pre style="color:#f87171;padding:24px;">啟動失敗: ${String(err)}</pre>`;
+  }
+});

@@ -1,0 +1,24 @@
+{
+ "model": "gemini-4-carbon",
+ "finish_reason": "STOP",
+ "usage": {
+  "promptTokenCount": 1059,
+  "candidatesTokenCount": 4836,
+  "totalTokenCount": 5895,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 1059
+   }
+  ],
+  "candidatesTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 4836
+   }
+  ],
+  "serviceTier": "standard"
+ },
+ "elapsed_sec": 73.7,
+ "chars": 7614
+}

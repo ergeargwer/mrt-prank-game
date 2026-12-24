@@ -1,0 +1,427 @@
+import * as THREE from 'three';
+import type { PhysicsWorld, RagdollHandle } from '../physics';
+import type {
+  PassengerCountOption,
+  PassengerState,
+  PoseType,
+  RagdollPartKey,
+  Vec3,
+} from '../types';
+import { PassengerRig, randomAppearance } from './PassengerRig';
+
+export const MAX_DYNAMIC_RAGDOLLS = 16;
+const RECOVERY_REST_SECONDS = 1.5;
+const RECOVERY_LERP_SECONDS = 0.5;
+
+export interface KnockdownScoreEvent {
+  passengerId: number;
+  points: number;
+  distanceMeters: number;
+  chainMultiplier: number;
+  worldPos: Vec3;
+}
+
+export interface PassengerSlotInfo {
+  x: number;
+  z: number;
+  yaw: number;
+  pose: PoseType;
+}
+
+interface ManagedPassenger {
+  id: number;
+  rig: PassengerRig;
+  handle: RagdollHandle;
+  state: PassengerState;
+  stability: number; // 0.2 .. 0.95
+  massKg: number;
+  restTimer: number;
+  recoverTimer: number;
+  pendingImpulse: Vec3 | null;
+  pendingSpin: Vec3 | null;
+  queuedAtTime: number;
+  chainDepth: number;
+  lastScoredPos: Vec3;
+  hasScoredLaunch: boolean;
+  flashTimer: number;
+}
+
+const PART_KEYS: RagdollPartKey[] = [
+  'torso',
+  'head',
+  'leftUpperArm',
+  'leftForearm',
+  'rightUpperArm',
+  'rightForearm',
+  'leftThigh',
+  'leftCalf',
+  'rightThigh',
+  'rightCalf',
+];
+
+function poseStability(pose: PoseType): number {
+  if (pose === 'grab') return 0.72 + Math.random() * 0.22; // 0.72 - 0.94
+  if (pose === 'idle') return 0.44 + Math.random() * 0.18; // 0.44 - 0.62
+  return 0.22 + Math.random() * 0.15; // 'phone': 0.22 - 0.37
+}
+
+export function generatePassengerLayout(count: PassengerCountOption): PassengerSlotInfo[] {
+  // Hand-curated collision-free standing grid inside MRT aisle & door zones
+  // Poles are at (±2.6, ±0.52) and (0, ±0.82); seats occupy |z| >= 0.92
+  const candidateSlots: PassengerSlotInfo[] = [
+    { x: -5.1, z: -0.42, yaw: 0, pose: 'grab' },
+    { x: -4.2, z: 0.42, yaw: Math.PI, pose: 'phone' },
+    { x: -3.5, z: -0.44, yaw: 0.2, pose: 'grab' },
+    { x: -3.2, z: 0.28, yaw: Math.PI * 0.7, pose: 'idle' },
+    { x: -2.0, z: -0.44, yaw: 0, pose: 'grab' },
+    { x: -1.8, z: 0.42, yaw: Math.PI, pose: 'phone' },
+    { x: -1.15, z: 0.02, yaw: Math.PI * 0.5, pose: 'idle' },
+    { x: -0.55, z: -0.44, yaw: 0, pose: 'grab' },
+    { x: 0.55, z: 0.44, yaw: Math.PI, pose: 'grab' },
+    { x: 1.15, z: -0.05, yaw: -Math.PI * 0.5, pose: 'phone' },
+    { x: 1.8, z: -0.44, yaw: 0, pose: 'phone' },
+    { x: 2.0, z: 0.44, yaw: Math.PI, pose: 'grab' },
+    { x: 3.2, z: -0.25, yaw: 0.4, pose: 'idle' },
+    { x: 3.6, z: 0.44, yaw: Math.PI, pose: 'grab' },
+    { x: 4.3, z: -0.42, yaw: -0.2, pose: 'phone' },
+    { x: 5.1, z: 0.42, yaw: Math.PI, pose: 'grab' },
+    // Extra slots for 18 & 24 stress-test densities
+    { x: -4.7, z: 0.05, yaw: Math.PI * 0.5, pose: 'idle' },
+    { x: 4.7, z: -0.05, yaw: -Math.PI * 0.5, pose: 'idle' },
+    { x: -2.55, z: 0.0, yaw: Math.PI * 0.5, pose: 'phone' },
+    { x: 2.55, z: 0.0, yaw: -Math.PI * 0.5, pose: 'phone' },
+    { x: -1.35, z: -0.45, yaw: 0, pose: 'grab' },
+    { x: 1.35, z: 0.45, yaw: Math.PI, pose: 'grab' },
+    { x: -0.15, z: 0.35, yaw: Math.PI * 0.85, pose: 'phone' },
+    { x: 0.15, z: -0.35, yaw: -0.15, pose: 'idle' },
+  ];
+
+  // Spread across whole car cleanly even at 12 passengers
+  if (count === 12) {
+    return [
+      candidateSlots[0],
+      candidateSlots[1],
+      candidateSlots[3],
+      candidateSlots[4],
+      candidateSlots[5],
+      candidateSlots[7],
+      candidateSlots[8],
+      candidateSlots[10],
+      candidateSlots[11],
+      candidateSlots[12],
+      candidateSlots[14],
+      candidateSlots[15],
+    ];
+  }
+  return candidateSlots.slice(0, count);
+}
+
+export class PassengerManager {
+  readonly rootGroup = new THREE.Group();
+  private passengers: ManagedPassenger[] = [];
+  private byId = new Map<number, ManagedPassenger>();
+  private physics: PhysicsWorld;
+  private elapsedSec = 0;
+
+  constructor(physics: PhysicsWorld) {
+    this.physics = physics;
+  }
+
+  setPhysicsWorld(physics: PhysicsWorld): void {
+    this.physics = physics;
+  }
+
+  spawnPassengers(count: PassengerCountOption): void {
+    this.clear();
+    const layout = generatePassengerLayout(count);
+
+    layout.forEach((slot, idx) => {
+      const appearance = randomAppearance(idx);
+      const rig = new PassengerRig(
+        { x: slot.x, y: 0, z: slot.z },
+        slot.yaw,
+        slot.pose,
+        appearance,
+      );
+      this.rootGroup.add(rig.visualGroup);
+
+      const handle = this.physics.createPassengerRagdoll(
+        idx,
+        appearance.massKg,
+        rig.partSpecs,
+        rig.jointSpecs,
+      );
+
+      const managed: ManagedPassenger = {
+        id: idx,
+        rig,
+        handle,
+        state: 'standing',
+        stability: poseStability(slot.pose),
+        massKg: appearance.massKg,
+        restTimer: 0,
+        recoverTimer: 0,
+        pendingImpulse: null,
+        pendingSpin: null,
+        queuedAtTime: 0,
+        chainDepth: 0,
+        lastScoredPos: { x: slot.x, y: 0.9, z: slot.z },
+        hasScoredLaunch: false,
+        flashTimer: 0,
+      };
+      this.passengers.push(managed);
+      this.byId.set(idx, managed);
+    });
+  }
+
+  getActiveRagdollCount(): number {
+    let n = 0;
+    for (const p of this.passengers) {
+      if (p.state === 'ragdoll') n++;
+    }
+    return n;
+  }
+
+  getQueuedCount(): number {
+    let n = 0;
+    for (const p of this.passengers) {
+      if (p.state === 'queued') n++;
+    }
+    return n;
+  }
+
+  /**
+   * Applies an inertial force impulse to all standing passengers.
+   * Passengers whose forceRatio exceeds their stability fall into ragdoll (or queue if >= 16 active).
+   */
+  applyTrainInertialEvent(
+    forceRatio: number,
+    directionX: number,
+    impulseMagnitudePerKg: number,
+  ): { newlyKnocked: number } {
+    let newlyKnocked = 0;
+
+    // Sort candidates so least stable passengers get dynamic ragdoll slots first
+    const standing = this.passengers
+      .filter((p) => p.state === 'standing')
+      .sort((a, b) => a.stability - b.stability);
+
+    for (const p of standing) {
+      const effectiveThreshold = p.stability * (0.85 + Math.random() * 0.28);
+      if (forceRatio < effectiveThreshold) continue;
+
+      const excess = Math.max(0.25, forceRatio - effectiveThreshold * 0.55);
+      const massFactor = 65 / p.massKg;
+      const impulsePerKg: Vec3 = {
+        x: directionX * impulseMagnitudePerKg * excess * massFactor * (0.85 + Math.random() * 0.35),
+        y: (1.2 + Math.random() * 1.4) * excess,
+        z: (Math.random() - 0.5) * 1.8 * excess,
+      };
+      const spin: Vec3 = {
+        x: (Math.random() - 0.5) * 3.5,
+        y: (Math.random() - 0.5) * 3.0,
+        z: -directionX * (2.5 + Math.random() * 2.5),
+      };
+
+      this.triggerKnockdown(p, impulsePerKg, spin, 0);
+      newlyKnocked++;
+    }
+
+    return { newlyKnocked };
+  }
+
+  private triggerKnockdown(
+    p: ManagedPassenger,
+    impulsePerKg: Vec3,
+    spin: Vec3,
+    chainDepth: number,
+  ): void {
+    p.chainDepth = chainDepth;
+    p.restTimer = 0;
+    p.hasScoredLaunch = false;
+    p.flashTimer = chainDepth > 0 ? 0.35 : 0;
+    p.rig.setFlashHighlight(p.flashTimer > 0);
+
+    if (this.getActiveRagdollCount() < MAX_DYNAMIC_RAGDOLLS) {
+      this.activateRagdoll(p, impulsePerKg, spin);
+    } else {
+      // Tiered physics: delay dynamic activation until a slot frees up
+      p.state = 'queued';
+      p.pendingImpulse = impulsePerKg;
+      p.pendingSpin = spin;
+      p.queuedAtTime = this.elapsedSec;
+    }
+  }
+
+  private activateRagdoll(
+    p: ManagedPassenger,
+    impulsePerKg: Vec3,
+    spin: Vec3,
+  ): void {
+    const transforms = p.rig.getBoneWorldTransforms();
+    p.state = 'ragdoll';
+    p.pendingImpulse = null;
+    p.pendingSpin = null;
+    p.lastScoredPos = { ...transforms.torso.position };
+
+    this.physics.setPassengerMode(p.handle, true, transforms);
+    this.physics.applyInertialImpulse(p.handle, impulsePerKg, spin);
+  }
+
+  updatePreStep(dt: number, trainSwayZ: number): void {
+    this.elapsedSec += dt;
+
+    // Promote queued passengers if dynamic slots opened up
+    while (this.getActiveRagdollCount() < MAX_DYNAMIC_RAGDOLLS) {
+      const nextQueued = this.passengers.find((p) => p.state === 'queued');
+      if (!nextQueued) break;
+      this.activateRagdoll(
+        nextQueued,
+        nextQueued.pendingImpulse ?? { x: 2.5, y: 1.0, z: 0 },
+        nextQueued.pendingSpin ?? { x: 0, y: 0, z: -2 },
+      );
+    }
+
+    for (const p of this.passengers) {
+      if (p.flashTimer > 0) {
+        p.flashTimer = Math.max(0, p.flashTimer - dt);
+        if (p.flashTimer === 0) p.rig.setFlashHighlight(false);
+      }
+
+      if (p.state === 'standing') {
+        p.rig.applyStandingAnimation(this.elapsedSec, trainSwayZ);
+        const transforms = p.rig.getBoneWorldTransforms();
+        p.rig.syncVisualsToTransforms(transforms);
+        this.physics.updateKinematicParts(p.handle, transforms, dt);
+      } else if (p.state === 'queued') {
+        // Stagger wobble while waiting for a physics ragdoll slot
+        p.rig.applyStandingAnimation(this.elapsedSec * 2.4, trainSwayZ + Math.sin(this.elapsedSec * 24) * 0.6);
+        const transforms = p.rig.getBoneWorldTransforms();
+        p.rig.syncVisualsToTransforms(transforms);
+        this.physics.updateKinematicParts(p.handle, transforms, dt);
+      } else if (p.state === 'recovering') {
+        p.recoverTimer += dt;
+        const alpha = Math.min(1, dt * 8.5);
+        p.rig.applyStandingAnimation(this.elapsedSec, trainSwayZ);
+        const targets = p.rig.getBoneWorldTransforms();
+        p.rig.lerpVisualsToward(targets, alpha);
+
+        if (p.recoverTimer >= RECOVERY_LERP_SECONDS) {
+          p.state = 'standing';
+          p.chainDepth = 0;
+          p.rig.syncVisualsToTransforms(targets);
+          this.physics.setPassengerMode(p.handle, false, targets);
+        }
+      }
+    }
+  }
+
+  updatePostStep(dt: number): {
+    scoreEvents: KnockdownScoreEvent[];
+    chainKnockdowns: number;
+  } {
+    const scoreEvents: KnockdownScoreEvent[] = [];
+    let chainKnockdowns = 0;
+
+    // 1. Handle chain collisions from physics world
+    const contacts = this.physics.drainChainContacts();
+    for (const c of contacts) {
+      if (c.impactSpeed < 0.75) continue;
+      const striker = this.byId.get(c.dynamicPassengerId);
+      const victim = this.byId.get(c.standingPassengerId);
+      if (!striker || !victim || victim.state !== 'standing') continue;
+
+      const vel = this.physics.getPartLinearVelocity(striker.handle, 'torso');
+      const speed = Math.max(1.5, Math.hypot(vel.x, vel.y, vel.z));
+      const invSpeed = 1 / speed;
+      const pushScale = Math.min(5.5, speed * 0.95);
+
+      this.triggerKnockdown(
+        victim,
+        {
+          x: vel.x * invSpeed * pushScale,
+          y: 1.3 + Math.random() * 0.7,
+          z: vel.z * invSpeed * pushScale + (Math.random() - 0.5) * 1.2,
+        },
+        {
+          x: (Math.random() - 0.5) * 3,
+          y: (Math.random() - 0.5) * 3,
+          z: -Math.sign(vel.x || 1) * 3,
+        },
+        striker.chainDepth + 1,
+      );
+      chainKnockdowns++;
+    }
+
+    // 2. Sync dynamic ragdolls -> visual meshes, compute displacement score, check rest recovery
+    for (const p of this.passengers) {
+      if (p.state !== 'ragdoll') continue;
+
+      const xfMap = {} as Record<RagdollPartKey, ReturnType<PhysicsWorld['getPartTransform']>>;
+      for (const key of PART_KEYS) {
+        xfMap[key] = this.physics.getPartTransform(p.handle, key);
+      }
+      p.rig.syncVisualsToTransforms(xfMap);
+
+      const torsoPos = xfMap.torso.position;
+      const vel = this.physics.getPartLinearVelocity(p.handle, 'torso');
+      const speed = Math.hypot(vel.x, vel.y, vel.z);
+
+      // Score displacement in meters once passenger flies meaningfully
+      const dx = torsoPos.x - p.lastScoredPos.x;
+      const dz = torsoPos.z - p.lastScoredPos.z;
+      const stepDist = Math.hypot(dx, dz);
+
+      if (stepDist >= 0.45) {
+        const multiplier = p.chainDepth > 0 ? Math.pow(2, Math.min(p.chainDepth, 3)) : 1;
+        const points = Math.round(stepDist * 100 * multiplier);
+        p.lastScoredPos = { ...torsoPos };
+        p.hasScoredLaunch = true;
+        scoreEvents.push({
+          passengerId: p.id,
+          points,
+          distanceMeters: stepDist,
+          chainMultiplier: multiplier,
+          worldPos: { x: torsoPos.x, y: torsoPos.y + 0.55, z: torsoPos.z },
+        });
+      }
+
+      // Check resting state on floor/seats for 1.5s recovery
+      if (speed < 0.35 && torsoPos.y < 1.05) {
+        p.restTimer += dt;
+        if (p.restTimer >= RECOVERY_REST_SECONDS) {
+          // If knocked down without flying far, award a base knockdown score
+          if (!p.hasScoredLaunch) {
+            const multiplier = p.chainDepth > 0 ? 2 : 1;
+            scoreEvents.push({
+              passengerId: p.id,
+              points: 50 * multiplier,
+              distanceMeters: 0.5,
+              chainMultiplier: multiplier,
+              worldPos: { x: torsoPos.x, y: torsoPos.y + 0.55, z: torsoPos.z },
+            });
+          }
+          p.state = 'recovering';
+          p.recoverTimer = 0;
+          p.restTimer = 0;
+          const standTargets = p.rig.getBoneWorldTransforms();
+          this.physics.setPassengerMode(p.handle, false, standTargets);
+        }
+      } else {
+        p.restTimer = Math.max(0, p.restTimer - dt * 0.5);
+      }
+    }
+
+    return { scoreEvents, chainKnockdowns };
+  }
+
+  clear(): void {
+    for (const p of this.passengers) {
+      this.physics.removePassengerRagdoll(p.handle);
+      this.rootGroup.remove(p.rig.visualGroup);
+      p.rig.dispose();
+    }
+    this.passengers = [];
+    this.byId.clear();
+  }
+}
