@@ -8,6 +8,52 @@ import type {
   Transform,
   Vec3,
 } from '../types';
+import { GNM_PEOPLE, type GnmPartData } from './gnmData';
+
+/** Number of GNM-generated passengers available (first N spawns use them). */
+export const GNM_PASSENGER_COUNT = GNM_PEOPLE.length;
+
+// Decoded GNM geometries are shared across respawns and never disposed.
+const gnmGeometryCache = new Map<string, THREE.BufferGeometry>();
+
+function decodeBase64(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function gnmPartGeometry(personIndex: number, key: RagdollPartKey): THREE.BufferGeometry {
+  const cacheKey = `${personIndex}:${key}`;
+  const cached = gnmGeometryCache.get(cacheKey);
+  if (cached) return cached;
+
+  const part: GnmPartData = GNM_PEOPLE[personIndex].parts[key];
+  const posBytes = decodeBase64(part.p);
+  const posI16 = new Int16Array(posBytes.buffer, posBytes.byteOffset, posBytes.byteLength / 2);
+  const positions = new Float32Array(posI16.length);
+  for (let i = 0; i < posI16.length; i++) positions[i] = posI16[i] / 1000;
+
+  const norBytes = decodeBase64(part.n);
+  const norI8 = new Int8Array(norBytes.buffer, norBytes.byteOffset, norBytes.byteLength);
+  const normals = new Float32Array(norI8.length);
+  for (let i = 0; i < norI8.length; i++) normals[i] = norI8[i] / 127;
+
+  const colBytes = decodeBase64(part.c);
+  const colors = new Float32Array(colBytes.length);
+  for (let i = 0; i < colBytes.length; i++) colors[i] = colBytes[i] / 255;
+
+  const idxBytes = decodeBase64(part.i);
+  const indices = new Uint16Array(idxBytes.buffer, idxBytes.byteOffset, idxBytes.byteLength / 2);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  gnmGeometryCache.set(cacheKey, geo);
+  return geo;
+}
 
 export interface PassengerAppearance {
   heightScale: number;
@@ -91,6 +137,9 @@ export class PassengerRig {
     readonly homeYaw: number,
     readonly pose: PoseType,
     readonly appearance: PassengerAppearance,
+    /** When set, visual meshes come from this GNM-generated person instead
+     *  of capsules. Physics specs, bones and poses are unchanged. */
+    readonly gnmIndex: number | null = null,
   ) {
     const h = appearance.heightScale;
     const w = appearance.widthScale;
@@ -239,91 +288,137 @@ export class PassengerRig {
       },
     };
 
-    // Create visual meshes for each ragdoll segment
-    const makeCapsuleGroup = (
-      radius: number,
-      halfHeight: number,
-      mat: THREE.Material,
-    ) => {
-      const g = new THREE.Group();
-      const geo = new THREE.CapsuleGeometry(radius, halfHeight * 2, 6, 12);
-      this.geometries.push(geo);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      g.add(mesh);
-      this.visualGroup.add(g);
-      return g;
-    };
-
-    const headGroup = new THREE.Group();
-    const headGeo = new THREE.SphereGeometry(headRadius, 14, 12);
-    this.geometries.push(headGeo);
-    const headMesh = new THREE.Mesh(headGeo, skinMat);
-    headMesh.castShadow = true;
-    headGroup.add(headMesh);
-
-    // Eyes so facing direction is clear
-    const eyeGeo = new THREE.SphereGeometry(headRadius * 0.12, 6, 6);
-    this.geometries.push(eyeGeo);
-    for (const ex of [-0.34, 0.34]) {
-      const eye = new THREE.Mesh(eyeGeo, shoeMat);
-      eye.position.set(ex * headRadius, headRadius * 0.1, headRadius * 0.9);
-      headGroup.add(eye);
-    }
-
-    // Hair / Hat accessory
-    this.addHeadAccessory(headGroup, headRadius, appearance.accessory, hairMat, shirtMat);
-    this.visualGroup.add(headGroup);
-
-    const torsoGroup = makeCapsuleGroup(torsoRadius, torsoHalfH, shirtMat);
-    const leftUpperGroup = makeCapsuleGroup(upperArmR, upperArmHalfH, shirtMat);
-    const leftForeGroup = makeCapsuleGroup(forearmR, forearmHalfH, skinMat);
-    const rightUpperGroup = makeCapsuleGroup(upperArmR, upperArmHalfH, shirtMat);
-    const rightForeGroup = makeCapsuleGroup(forearmR, forearmHalfH, skinMat);
-    const leftThighGroup = makeCapsuleGroup(thighR, thighHalfH, pantsMat);
-    const leftCalfGroup = makeCapsuleGroup(calfR, calfHalfH, pantsMat);
-    const rightThighGroup = makeCapsuleGroup(thighR, thighHalfH, pantsMat);
-    const rightCalfGroup = makeCapsuleGroup(calfR, calfHalfH, pantsMat);
-
-    // Simple shoes at bottom of calves
-    const shoeGeo = new THREE.BoxGeometry(calfR * 2.1, calfR * 1.1, calfR * 3.1);
-    this.geometries.push(shoeGeo);
-    for (const cg of [leftCalfGroup, rightCalfGroup]) {
-      const shoe = new THREE.Mesh(shoeGeo, shoeMat);
-      shoe.position.set(0, -(calfHalfH + calfR * 0.65), calfR * 0.45);
-      shoe.castShadow = true;
-      cg.add(shoe);
-    }
-
-    // Glowing phone prop for 'phone' pose
-    if (pose === 'phone') {
-      const phoneGeo = new THREE.BoxGeometry(0.065, 0.12, 0.012);
-      const phoneMat = new THREE.MeshStandardMaterial({
-        color: 0x1b263b,
-        emissive: 0x72efdd,
-        emissiveIntensity: 1.2,
+    // Create visual meshes for each ragdoll segment. GNM passengers use
+    // generated body meshes (vertex colours); others use capsules. Both
+    // share the same 10 part groups driven by bones / ragdoll transforms.
+    if (gnmIndex !== null) {
+      const gnmMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.68,
       });
-      this.geometries.push(phoneGeo);
-      this.materials.push(phoneMat);
-      const phoneMesh = new THREE.Mesh(phoneGeo, phoneMat);
-      phoneMesh.position.set(0, -(forearmHalfH + forearmR * 0.7), 0.05);
-      phoneMesh.rotation.x = -0.6;
-      rightForeGroup.add(phoneMesh);
-    }
+      this.materials.push(gnmMat);
+      const makeGnmGroup = (key: RagdollPartKey) => {
+        const g = new THREE.Group();
+        const mesh = new THREE.Mesh(gnmPartGeometry(gnmIndex, key), gnmMat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        g.add(mesh);
+        this.visualGroup.add(g);
+        return g;
+      };
+      this.partMeshes = {
+        torso: makeGnmGroup('torso'),
+        head: makeGnmGroup('head'),
+        leftUpperArm: makeGnmGroup('leftUpperArm'),
+        leftForearm: makeGnmGroup('leftForearm'),
+        rightUpperArm: makeGnmGroup('rightUpperArm'),
+        rightForearm: makeGnmGroup('rightForearm'),
+        leftThigh: makeGnmGroup('leftThigh'),
+        leftCalf: makeGnmGroup('leftCalf'),
+        rightThigh: makeGnmGroup('rightThigh'),
+        rightCalf: makeGnmGroup('rightCalf'),
+      };
+      if (pose === 'phone') {
+        const phoneGeo = new THREE.BoxGeometry(0.065, 0.12, 0.012);
+        const phoneMat = new THREE.MeshStandardMaterial({
+          color: 0x1b263b,
+          emissive: 0x72efdd,
+          emissiveIntensity: 1.2,
+        });
+        this.geometries.push(phoneGeo);
+        this.materials.push(phoneMat);
+        const phoneMesh = new THREE.Mesh(phoneGeo, phoneMat);
+        phoneMesh.position.set(0, -(forearmHalfH + forearmR * 0.7), 0.05);
+        phoneMesh.rotation.x = -0.6;
+        this.partMeshes.rightForearm.add(phoneMesh);
+      }
+    } else {
+      // Create visual meshes for each ragdoll segment
+      const makeCapsuleGroup = (
+        radius: number,
+        halfHeight: number,
+        mat: THREE.Material,
+      ) => {
+        const g = new THREE.Group();
+        const geo = new THREE.CapsuleGeometry(radius, halfHeight * 2, 6, 12);
+        this.geometries.push(geo);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        g.add(mesh);
+        this.visualGroup.add(g);
+        return g;
+      };
 
-    this.partMeshes = {
-      torso: torsoGroup,
-      head: headGroup,
-      leftUpperArm: leftUpperGroup,
-      leftForearm: leftForeGroup,
-      rightUpperArm: rightUpperGroup,
-      rightForearm: rightForeGroup,
-      leftThigh: leftThighGroup,
-      leftCalf: leftCalfGroup,
-      rightThigh: rightThighGroup,
-      rightCalf: rightCalfGroup,
-    };
+      const headGroup = new THREE.Group();
+      const headGeo = new THREE.SphereGeometry(headRadius, 14, 12);
+      this.geometries.push(headGeo);
+      const headMesh = new THREE.Mesh(headGeo, skinMat);
+      headMesh.castShadow = true;
+      headGroup.add(headMesh);
+
+      // Eyes so facing direction is clear
+      const eyeGeo = new THREE.SphereGeometry(headRadius * 0.12, 6, 6);
+      this.geometries.push(eyeGeo);
+      for (const ex of [-0.34, 0.34]) {
+        const eye = new THREE.Mesh(eyeGeo, shoeMat);
+        eye.position.set(ex * headRadius, headRadius * 0.1, headRadius * 0.9);
+        headGroup.add(eye);
+      }
+
+      // Hair / Hat accessory
+      this.addHeadAccessory(headGroup, headRadius, appearance.accessory, hairMat, shirtMat);
+      this.visualGroup.add(headGroup);
+
+      const torsoGroup = makeCapsuleGroup(torsoRadius, torsoHalfH, shirtMat);
+      const leftUpperGroup = makeCapsuleGroup(upperArmR, upperArmHalfH, shirtMat);
+      const leftForeGroup = makeCapsuleGroup(forearmR, forearmHalfH, skinMat);
+      const rightUpperGroup = makeCapsuleGroup(upperArmR, upperArmHalfH, shirtMat);
+      const rightForeGroup = makeCapsuleGroup(forearmR, forearmHalfH, skinMat);
+      const leftThighGroup = makeCapsuleGroup(thighR, thighHalfH, pantsMat);
+      const leftCalfGroup = makeCapsuleGroup(calfR, calfHalfH, pantsMat);
+      const rightThighGroup = makeCapsuleGroup(thighR, thighHalfH, pantsMat);
+      const rightCalfGroup = makeCapsuleGroup(calfR, calfHalfH, pantsMat);
+
+      // Simple shoes at bottom of calves
+      const shoeGeo = new THREE.BoxGeometry(calfR * 2.1, calfR * 1.1, calfR * 3.1);
+      this.geometries.push(shoeGeo);
+      for (const cg of [leftCalfGroup, rightCalfGroup]) {
+        const shoe = new THREE.Mesh(shoeGeo, shoeMat);
+        shoe.position.set(0, -(calfHalfH + calfR * 0.65), calfR * 0.45);
+        shoe.castShadow = true;
+        cg.add(shoe);
+      }
+
+      // Glowing phone prop for 'phone' pose
+      if (pose === 'phone') {
+        const phoneGeo = new THREE.BoxGeometry(0.065, 0.12, 0.012);
+        const phoneMat = new THREE.MeshStandardMaterial({
+          color: 0x1b263b,
+          emissive: 0x72efdd,
+          emissiveIntensity: 1.2,
+        });
+        this.geometries.push(phoneGeo);
+        this.materials.push(phoneMat);
+        const phoneMesh = new THREE.Mesh(phoneGeo, phoneMat);
+        phoneMesh.position.set(0, -(forearmHalfH + forearmR * 0.7), 0.05);
+        phoneMesh.rotation.x = -0.6;
+        rightForeGroup.add(phoneMesh);
+      }
+
+      this.partMeshes = {
+        torso: torsoGroup,
+        head: headGroup,
+        leftUpperArm: leftUpperGroup,
+        leftForearm: leftForeGroup,
+        rightUpperArm: rightUpperGroup,
+        rightForearm: rightForeGroup,
+        leftThigh: leftThighGroup,
+        leftCalf: leftCalfGroup,
+        rightThigh: rightThighGroup,
+        rightCalf: rightCalfGroup,
+      };
+    }
 
     // Pose initially and snapshot transforms for physics creation
     this.applyStandingAnimation(0, 0);
