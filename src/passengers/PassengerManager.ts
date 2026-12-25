@@ -7,7 +7,7 @@ import type {
   RagdollPartKey,
   Vec3,
 } from '../types';
-import { GNM_PASSENGER_COUNT, PassengerRig, randomAppearance } from './PassengerRig';
+import { GNM_PASSENGER_COUNT, gnmMassKg, PassengerRig, randomAppearance } from './PassengerRig';
 
 export const MAX_DYNAMIC_RAGDOLLS = 16;
 const RECOVERY_REST_SECONDS = 1.5;
@@ -137,13 +137,13 @@ export class PassengerManager {
 
     layout.forEach((slot, idx) => {
       const appearance = randomAppearance(idx);
-      // First passengers are GNM-generated bodies; their geometry scale is
+      // All passengers (up to 24) are GNM-generated bodies; their geometry scale is
       // baked in, so pin the rig dimensions to the tuned default (1.0).
       const gnmIndex = idx < GNM_PASSENGER_COUNT ? idx : null;
       if (gnmIndex !== null) {
         appearance.heightScale = 1;
         appearance.widthScale = 1;
-        appearance.massKg = [68, 74, 82][gnmIndex];
+        appearance.massKg = gnmMassKg(gnmIndex);
       }
       const rig = new PassengerRig(
         { x: slot.x, y: 0, z: slot.z },

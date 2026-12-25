@@ -12,6 +12,7 @@ import { GNM_PEOPLE, type GnmPartData } from './gnmData';
 
 /** Number of GNM-generated passengers available (first N spawns use them). */
 export const GNM_PASSENGER_COUNT = GNM_PEOPLE.length;
+export const gnmMassKg = (i: number): number => GNM_PEOPLE[i].massKg;
 
 // Decoded GNM geometries are shared across respawns and never disposed.
 const gnmGeometryCache = new Map<string, THREE.BufferGeometry>();
@@ -34,11 +35,6 @@ function gnmPartGeometry(personIndex: number, key: RagdollPartKey): THREE.Buffer
   const positions = new Float32Array(posI16.length);
   for (let i = 0; i < posI16.length; i++) positions[i] = posI16[i] / 1000;
 
-  const norBytes = decodeBase64(part.n);
-  const norI8 = new Int8Array(norBytes.buffer, norBytes.byteOffset, norBytes.byteLength);
-  const normals = new Float32Array(norI8.length);
-  for (let i = 0; i < norI8.length; i++) normals[i] = norI8[i] / 127;
-
   const colBytes = decodeBase64(part.c);
   const colors = new Float32Array(colBytes.length);
   for (let i = 0; i < colBytes.length; i++) colors[i] = colBytes[i] / 255;
@@ -48,7 +44,7 @@ function gnmPartGeometry(personIndex: number, key: RagdollPartKey): THREE.Buffer
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.computeVertexNormals(); // normals not stored (saves ~25% data)
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setIndex(new THREE.BufferAttribute(indices, 1));
   gnmGeometryCache.set(cacheKey, geo);
