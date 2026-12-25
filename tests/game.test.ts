@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { GameLogic, ACTION_COOLDOWNS, INITIAL_SPEED_KMH } from '../src/game/GameLogic';
+import {
+  GameLogic,
+  ACTION_COOLDOWNS,
+  CHARGE_MAX_HOLD_SECONDS,
+  INITIAL_SPEED_KMH,
+  MIN_ACTION_CHARGE,
+  actionSpeedDeltaKmh,
+  chargeFromHoldSeconds,
+  cooldownForAction,
+  rageCostForAction,
+} from '../src/game/GameLogic';
 import { generatePassengerLayout, MAX_DYNAMIC_RAGDOLLS } from '../src/passengers/PassengerManager';
 import { PassengerRig, randomAppearance } from '../src/passengers/PassengerRig';
 import { createPhysicsWorld, parseEngineFromUrl } from '../src/physics';
@@ -27,21 +37,70 @@ describe('parseEngineFromUrl', () => {
 });
 
 describe('GameLogic', () => {
-  it('enforces cooldowns and applies opposite inertial directions', () => {
+  it('maps hold time to capped charge with a small tap minimum', () => {
+    expect(chargeFromHoldSeconds(0)).toBe(MIN_ACTION_CHARGE);
+    expect(chargeFromHoldSeconds(0.1)).toBeGreaterThan(MIN_ACTION_CHARGE);
+    expect(chargeFromHoldSeconds(0.1)).toBeLessThan(chargeFromHoldSeconds(0.5));
+    expect(chargeFromHoldSeconds(0.5)).toBeLessThan(chargeFromHoldSeconds(1.0));
+    expect(chargeFromHoldSeconds(CHARGE_MAX_HOLD_SECONDS)).toBe(1);
+    expect(chargeFromHoldSeconds(10)).toBe(1);
+  });
+
+  it('makes short holds weaker and cheaper than long holds', () => {
+    const tapCharge = chargeFromHoldSeconds(0.08);
+    const longCharge = chargeFromHoldSeconds(CHARGE_MAX_HOLD_SECONDS);
+
+    const tapGame = new GameLogic('rapier', 18);
+    const tap = tapGame.triggerAction('accelerate', tapCharge);
+    const longGame = new GameLogic('rapier', 18);
+    const long = longGame.triggerAction('accelerate', longCharge);
+
+    expect(tap.accepted).toBe(true);
+    expect(long.accepted).toBe(true);
+    expect(tap.speedDeltaKmh).toBeGreaterThan(0);
+    expect(tap.speedDeltaKmh).toBeLessThan(long.speedDeltaKmh);
+    expect(tap.forceRatio).toBeLessThan(long.forceRatio);
+    expect(tap.impulsePerKg).toBeLessThan(long.impulsePerKg);
+    expect(tap.cooldownSeconds).toBeLessThan(long.cooldownSeconds);
+    expect(tap.rageCost).toBeLessThan(long.rageCost);
+    expect(actionSpeedDeltaKmh('decelerate', tapCharge)).toBeLessThan(
+      actionSpeedDeltaKmh('decelerate', longCharge),
+    );
+    expect(cooldownForAction('accelerate', longCharge)).toBe(ACTION_COOLDOWNS.accelerate);
+    expect(rageCostForAction('decelerate', longCharge)).toBeGreaterThan(
+      rageCostForAction('decelerate', tapCharge),
+    );
+  });
+
+  it('enforces scaled cooldowns and keeps emergency immediate and strongest', () => {
     const game = new GameLogic('rapier', 18);
     expect(game.speedKmh).toBe(INITIAL_SPEED_KMH);
 
-    const accel = game.triggerAction('accelerate');
+    const accel = game.triggerAction('accelerate', 1);
     expect(accel.accepted).toBe(true);
     expect(accel.directionX).toBe(-1);
     expect(game.cooldowns.accelerate).toBe(ACTION_COOLDOWNS.accelerate);
-    expect(game.triggerAction('accelerate').accepted).toBe(false);
+    expect(game.cooldownTotals.accelerate).toBe(ACTION_COOLDOWNS.accelerate);
+    expect(game.triggerAction('accelerate', 1).accepted).toBe(false);
 
-    const emerg = game.triggerAction('emergency');
+    const emerg = game.triggerAction('emergency', MIN_ACTION_CHARGE);
     expect(emerg.accepted).toBe(true);
+    expect(emerg.charge).toBe(1);
     expect(emerg.directionX).toBe(1);
     expect(emerg.impulsePerKg).toBeGreaterThan(accel.impulsePerKg);
+    expect(emerg.forceRatio).toBeGreaterThan(accel.forceRatio);
     expect(game.cooldowns.emergency).toBe(ACTION_COOLDOWNS.emergency);
+  });
+
+  it('does not charge rage when braking a stopped train', () => {
+    const game = new GameLogic('rapier', 18);
+    game.speedKmh = 0;
+    const result = game.triggerAction('decelerate', 1);
+    expect(result.accepted).toBe(true);
+    expect(result.hint).toContain('列車已停止');
+    expect(result.rageCost).toBe(0);
+    expect(game.rage).toBe(0);
+    expect(game.cooldowns.decelerate).toBeLessThan(ACTION_COOLDOWNS.decelerate);
   });
 
   it('accumulates rage, decays slowly, and triggers game over at 100%', () => {

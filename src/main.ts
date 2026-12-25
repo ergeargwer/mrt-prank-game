@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameLogic } from './game/GameLogic';
+import { GameLogic, chargeFromHoldSeconds } from './game/GameLogic';
 import { PassengerManager } from './passengers/PassengerManager';
 import { createPhysicsWorld, parseEngineFromUrl, type PhysicsWorld } from './physics';
 import { createMrtScene } from './scene/MrtScene';
@@ -10,7 +10,7 @@ import type {
   PhysicsEngineType,
   Vec3,
 } from './types';
-import { HudOverlay } from './ui/HudOverlay';
+import { HudOverlay, type ChargeHudState } from './ui/HudOverlay';
 
 async function bootstrap() {
   const appEl = document.getElementById('app');
@@ -84,9 +84,9 @@ async function bootstrap() {
     };
   };
 
-  const handleAction = (action: GameActionType) => {
+  const triggerAction = (action: GameActionType, charge: number) => {
     if (switchingEngine) return;
-    const res = game.triggerAction(action);
+    const res = game.triggerAction(action, charge);
     if (!res.accepted) return;
 
     if (res.hint) {
@@ -102,10 +102,62 @@ async function bootstrap() {
     game.recordKnockdowns(newlyKnocked, 0, 0);
   };
 
+  // One charge at a time across keyboard + touch. Emergency is immediate and
+  // may interrupt (cancel) an in-progress accel/decel charge.
+  let activeCharge: {
+    action: Exclude<GameActionType, 'emergency'>;
+    sourceId: string;
+    startedAtMs: number;
+  } | null = null;
+
+  const currentChargeState = (nowMs = performance.now()): ChargeHudState | null => {
+    if (!activeCharge) return null;
+    const holdSeconds = Math.max(0, (nowMs - activeCharge.startedAtMs) / 1000);
+    return {
+      action: activeCharge.action,
+      holdSeconds,
+      charge: chargeFromHoldSeconds(holdSeconds),
+    };
+  };
+
+  const cancelCharge = (action?: GameActionType, sourceId?: string) => {
+    if (!activeCharge) return;
+    if (action && activeCharge.action !== action) return;
+    if (sourceId && activeCharge.sourceId !== sourceId) return;
+    activeCharge = null;
+  };
+
+  const handleActionPress = (action: GameActionType, sourceId: string) => {
+    if (switchingEngine || game.isGameOver) return;
+
+    if (action === 'emergency') {
+      cancelCharge();
+      triggerAction(action, 1);
+      return;
+    }
+
+    if (activeCharge || !game.canTrigger(action)) return;
+    activeCharge = { action, sourceId, startedAtMs: performance.now() };
+  };
+
+  const handleActionRelease = (action: GameActionType, sourceId: string) => {
+    if (action === 'emergency' || !activeCharge) return;
+    if (activeCharge.action !== action || activeCharge.sourceId !== sourceId) return;
+
+    const state = currentChargeState();
+    activeCharge = null;
+    if (state && !switchingEngine && !game.isGameOver) {
+      triggerAction(action, state.charge);
+    }
+  };
+
   const hud = new HudOverlay(appEl, {
-    onAction: handleAction,
+    onActionPress: handleActionPress,
+    onActionRelease: handleActionRelease,
+    onActionCancel: (action, sourceId) => cancelCharge(action, sourceId),
     onSwitchEngine: async (nextEngine: PhysicsEngineType) => {
       if (switchingEngine || nextEngine === game.engine) return;
+      cancelCharge();
       switchingEngine = true;
       hud.showToast(`正在切換物理引擎至 ${nextEngine.toUpperCase()}...`, 2.0);
 
@@ -140,12 +192,14 @@ async function bootstrap() {
     },
     onChangePassengerCount: (count: PassengerCountOption) => {
       if (switchingEngine || count === game.passengerCount) return;
+      cancelCharge();
       game.passengerCount = count;
       game.reset();
       passengerManager.spawnPassengers(count);
       hud.showToast(`已調整乘客人數為 ${count} 人`, 1.5);
     },
     onRestart: () => {
+      cancelCharge();
       game.reset();
       passengerManager.spawnPassengers(game.passengerCount);
     },
@@ -155,17 +209,33 @@ async function bootstrap() {
     hud.showToast(startupWarning, 4.0);
   }
 
-  // Keyboard shortcuts
+  // Keyboard: hold A/D or arrows to charge, release to trigger.
+  // Space remains an immediate emergency stop.
+  const keyboardAction = (code: string): GameActionType | null => {
+    if (code === 'Space') return 'emergency';
+    if (code === 'ArrowRight' || code === 'KeyD') return 'accelerate';
+    if (code === 'ArrowLeft' || code === 'KeyA') return 'decelerate';
+    return null;
+  };
+
   window.addEventListener('keydown', (e) => {
+    const action = keyboardAction(e.code);
+    if (!action) return;
+    e.preventDefault();
     if (e.repeat) return;
-    if (e.code === 'Space') {
-      e.preventDefault();
-      handleAction('emergency');
-    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
-      handleAction('accelerate');
-    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
-      handleAction('decelerate');
-    }
+    handleActionPress(action, `key:${e.code}`);
+  });
+
+  window.addEventListener('keyup', (e) => {
+    const action = keyboardAction(e.code);
+    if (!action) return;
+    e.preventDefault();
+    handleActionRelease(action, `key:${e.code}`);
+  });
+
+  window.addEventListener('blur', () => cancelCharge());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancelCharge();
   });
 
   // Main Loop with smoothed FPS & physics step ms telemetry
@@ -224,7 +294,8 @@ async function bootstrap() {
       passengerManager.getActiveRagdollCount(),
       passengerManager.getQueuedCount(),
     );
-    hud.update(snapshot, game.cooldowns, dt);
+    if (switchingEngine || game.isGameOver) cancelCharge();
+    hud.update(snapshot, game.cooldowns, game.cooldownTotals, dt, currentChargeState(now));
   };
 
   requestAnimationFrame(tick);
