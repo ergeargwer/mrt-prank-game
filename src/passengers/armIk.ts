@@ -4,7 +4,7 @@ import * as THREE from 'three';
  * Minimal two-bone arm IK used to place a passenger's palm exactly on a
  * handhold (strap ring / pole). The shoulder and elbow are Object3D
  * groups/bones whose segment direction is a fixed local axis
- * (`axisSign` -1 for the GNM rig, whose arms point down local -Y;
+ * (`axisSign` -1 for the rig, whose arms point down local -Y;
  * +1 for Ara/Mixamo bones, whose child joint sits at local +Y).
  *
  * The elbow is placed with the law of cosines toward `poleDir`

@@ -314,7 +314,6 @@ async function bootstrap() {
     if (shouldScream({ emergency: false, knocked: newlyKnocked })) {
       sound.scream(0.8);
     }
-    sound.complaints(newlyKnocked);
   };
 
   const hud = new HudOverlay(appEl, {
@@ -469,7 +468,6 @@ async function bootstrap() {
           if (shouldScream({ emergency: false, knocked: chainKnockdowns })) {
             sound.scream(0.8);
           }
-          sound.complaints(chainKnockdowns);
         }
 
         const activeDowned =

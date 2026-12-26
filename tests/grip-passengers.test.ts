@@ -70,7 +70,6 @@ describe('grip assignment', () => {
           slot.yaw,
           slot.pose,
           appearance,
-          idx,
           ara,
           grip,
         );

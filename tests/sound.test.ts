@@ -2,17 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   ARRIVAL_JINGLE,
   SoundEngine,
-  arrivalAnnouncement,
-  complaintPlan,
   parseSoundSettings,
   rumbleGainForSpeed,
   shouldScream,
 } from '../src/audio/SoundEngine';
 
 describe('procedural MRT sound', () => {
-  it('announces the arriving station in zh-TW wording', () => {
-    expect(arrivalAnnouncement('新埔')).toBe('下一站，新埔站');
-    expect(arrivalAnnouncement('台北車站')).toBe('下一站，台北車站站');
+  it('has no spoken announcement or complaint voices (user request)', () => {
+    const engine = new SoundEngine() as unknown as Record<string, unknown>;
+    expect(engine.speak).toBeUndefined();
+    expect(engine.complaints).toBeUndefined();
   });
 
   it('arrival jingle is an original short phrase', () => {
@@ -23,15 +22,6 @@ describe('procedural MRT sound', () => {
       expect(at).toBeGreaterThanOrEqual(0);
       expect(dur).toBeGreaterThan(0);
     }
-  });
-
-  it('complaint voices scale with knockdowns and cap out', () => {
-    expect(complaintPlan(0)).toEqual({ voices: 0, gain: 0 });
-    expect(complaintPlan(1).voices).toBe(1);
-    expect(complaintPlan(4).voices).toBeGreaterThan(complaintPlan(1).voices);
-    expect(complaintPlan(20).voices).toBe(5);
-    expect(complaintPlan(20).gain).toBeLessThanOrEqual(0.5);
-    expect(complaintPlan(Number.NaN).voices).toBe(0);
   });
 
   it('screams on emergency or mass fall only', () => {
@@ -68,7 +58,6 @@ describe('procedural MRT sound', () => {
       engine.doorCloseWarning();
       engine.arriving('新埔');
       engine.departing();
-      engine.complaints(5);
       engine.scream(1);
       engine.leverClick('EB');
       engine.brakeSqueal(1);

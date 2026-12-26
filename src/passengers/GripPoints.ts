@@ -63,7 +63,7 @@ interface GripCandidate {
  * Approximate shoulder position / arm reach used only to decide whether a
  * handhold is reachable at assignment time. The rig IK then solves the
  * exact pose; tests measure the resulting palm-to-grip distance.
- * Ara models have shorter arms than the GNM rig skeleton.
+ * Ara models have shorter arms than the rig skeleton.
  */
 function shoulderEstimate(
   slot: GripSlotInput,

@@ -35,7 +35,6 @@ describe('seated passengers', () => {
       0,
       'seated',
       appearance,
-      1,
     );
     rig.applyStandingAnimation(1, 0);
     const xf = rig.getBoneWorldTransforms();

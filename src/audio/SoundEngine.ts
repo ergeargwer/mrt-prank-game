@@ -4,15 +4,12 @@
  * Everything is synthesized with the Web Audio API — no audio files, so
  * no copyrighted Taipei MRT chimes/recordings are reproduced. The
  * arrival jingle is an original pentatonic phrase in a similar style.
- * Station names are spoken with SpeechSynthesis (zh-TW).
  *
  * Sounds:
  *  - door open: two-tone chime + pneumatic hiss
  *  - door close: warning double-beep x2 + pneumatic hiss + soft thud
- *  - arriving: original jingle, then 「下一站，○○站」 speech
+ *  - arriving: original jingle (no spoken announcement, user request)
  *  - departing: short rising chime
- *  - complaints: formant-style grumbles/exclamations, voices & volume
- *    scale with how many passengers fell
  *  - scream: restrained synthesized glissando voices (EB / mass fall)
  *  - ambient: low rumble + motor whine following train speed,
  *    brake squeal on braking, lever notch click
@@ -50,11 +47,6 @@ export function parseSoundSettings(raw: string | null): SoundSettings {
   }
 }
 
-/** Spoken announcement for the arriving station. */
-export function arrivalAnnouncement(stationName: string): string {
-  return `下一站，${stationName}站`;
-}
-
 /**
  * Original arrival jingle (pentatonic, MRT-jingle style but not the
  * Taipei MRT melody): [frequency Hz, start offset s, duration s].
@@ -71,18 +63,6 @@ export const DEPARTURE_CHIME: ReadonlyArray<readonly [number, number, number]> =
   [523.25, 0.0, 0.18], // C5
   [659.25, 0.16, 0.3], // E5
 ];
-
-/**
- * How many complaint voices / how loud, from passengers knocked down.
- * 0 fell -> silence; more fell -> more voices, capped so it stays fun
- * rather than a wall of noise.
- */
-export function complaintPlan(knocked: number): { voices: number; gain: number } {
-  if (!Number.isFinite(knocked) || knocked <= 0) return { voices: 0, gain: 0 };
-  const voices = Math.min(5, 1 + Math.floor(knocked / 2));
-  const gain = Math.min(0.5, 0.16 + knocked * 0.045);
-  return { voices, gain };
-}
 
 /** Scream when emergency braking or a mass fall (direct + chain). */
 export function shouldScream(args: {
@@ -105,7 +85,6 @@ export class SoundEngine {
   private master: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private settings: SoundSettings;
-  private lastComplaintAt = 0;
   private lastScreamAt = 0;
   private lastClickAt = 0;
 
@@ -159,7 +138,6 @@ export class SoundEngine {
     this.settings.muted = muted;
     this.saveSettings();
     this.applyMasterGain();
-    if (muted) this.cancelSpeech();
   }
 
   setVolume(volume: number): void {
@@ -304,48 +282,13 @@ export class SoundEngine {
 
   // ---- Station announcements ---------------------------------------
 
-  private cancelSpeech(): void {
-    try {
-      window.speechSynthesis?.cancel();
-    } catch {
-      /* no speech synthesis */
-    }
-  }
-
-  speak(text: string): void {
-    if (this.settings.muted || typeof window === 'undefined') return;
-    try {
-      const synth = window.speechSynthesis;
-      if (!synth) return;
-      synth.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'zh-TW';
-      utter.rate = 0.95;
-      utter.pitch = 1.05;
-      utter.volume = this.settings.volume;
-      const voice = synth
-        .getVoices()
-        .find((v) => v.lang.toLowerCase().startsWith('zh'));
-      if (voice) utter.voice = voice;
-      synth.speak(utter);
-    } catch {
-      /* speech is enhancement only */
-    }
-  }
-
-  /** Arriving: original jingle, then spoken 「下一站，○○站」. */
-  arriving(stationName: string): void {
+  /** Arriving: original jingle only (no spoken station announcement). */
+  arriving(_stationName?: string): void {
     if (this.ready) {
       for (const [freq, at, dur] of ARRIVAL_JINGLE) {
         this.tone({ freq, at, dur, gain: 0.11, type: 'triangle' });
         this.tone({ freq: freq * 2, at, dur: dur * 0.7, gain: 0.03 });
       }
-    }
-    // Speech needs the same user-gesture unlock in some browsers; if the
-    // context was never unlocked the player hasn't interacted yet, so
-    // skip speaking into the void.
-    if (this.unlocked) {
-      window.setTimeout(() => this.speak(arrivalAnnouncement(stationName)), 1150);
     }
   }
 
@@ -357,59 +300,6 @@ export class SoundEngine {
   }
 
   // ---- Passenger voices --------------------------------------------
-
-  /**
-   * One formant-style grumble/exclamation: sawtooth glottal source
-   * through two bandpass "formant" filters, pitch contour falls like
-   * an annoyed 「欸！」/「哎喲」. No recorded voices.
-   */
-  private voiceGrumble(at: number, basePitch: number, gain: number): void {
-    if (!this.ctx || !this.master) return;
-    const t0 = this.ctx.currentTime + at;
-    const dur = 0.32 + Math.random() * 0.25;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sawtooth';
-    // Pitch: quick rise (surprise) then fall (complaint).
-    osc.frequency.setValueAtTime(basePitch * 1.25, t0);
-    osc.frequency.exponentialRampToValueAtTime(basePitch * 1.05, t0 + dur * 0.3);
-    osc.frequency.exponentialRampToValueAtTime(basePitch * 0.72, t0 + dur);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(gain, t0 + 0.04);
-    g.gain.setValueAtTime(gain, t0 + dur * 0.55);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    // Two formants give it a vowel-like, voice-ish colour.
-    for (const [freq, q, level] of [
-      [520, 4, 1],
-      [1150, 6, 0.5],
-    ] as const) {
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = freq * (0.9 + Math.random() * 0.25);
-      filter.Q.value = q;
-      const fg = this.ctx.createGain();
-      fg.gain.value = level;
-      osc.connect(filter).connect(fg).connect(g);
-    }
-    g.connect(this.master);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.05);
-  }
-
-  /** Complaints from passengers who just fell. Throttled. */
-  complaints(knocked: number): void {
-    if (!this.ready) return;
-    const plan = complaintPlan(knocked);
-    if (plan.voices === 0) return;
-    const now = performance.now();
-    if (now - this.lastComplaintAt < 450) return;
-    this.lastComplaintAt = now;
-    for (let i = 0; i < plan.voices; i++) {
-      // Mix of lower/higher voices, staggered like a crowd reacting.
-      const pitch = 110 + Math.random() * 160;
-      this.voiceGrumble(i * (0.07 + Math.random() * 0.09), pitch, plan.gain / plan.voices + 0.05);
-    }
-  }
 
   /** Restrained synthesized scream (glissando + vibrato). Throttled. */
   scream(intensity = 1): void {

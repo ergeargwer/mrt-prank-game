@@ -7,7 +7,7 @@ import type {
   RagdollPartKey,
   Vec3,
 } from '../types';
-import { GNM_PASSENGER_COUNT, gnmMassKg, PassengerRig, randomAppearance } from './PassengerRig';
+import { PassengerRig, randomAppearance } from './PassengerRig';
 import {
   araPassengerForIndex,
   PASSENGER_POOL_SIZE,
@@ -288,18 +288,16 @@ export class PassengerManager {
     const slot = PASSENGER_SLOTS[slotIndex];
     const araPassenger = araPassengerForIndex(poolId);
     const appearance = randomAppearance(poolId);
-    // GNM fallback bodies have baked scale; pin rig dimensions to 1.0.
-    const gnmIndex = poolId < GNM_PASSENGER_COUNT ? poolId : null;
+    // Ara bodies have baked scale; pin rig dimensions to 1.0.
     appearance.heightScale = 1;
     appearance.widthScale = 1;
-    appearance.massKg = araPassenger?.massKg ?? gnmMassKg(gnmIndex ?? 0);
+    if (araPassenger) appearance.massKg = araPassenger.massKg;
     const pos = startPos ?? { x: slot.x, y: slot.y ?? 0, z: slot.z };
     const rig = new PassengerRig(
       pos,
       startYaw ?? slot.yaw,
       pose,
       appearance,
-      gnmIndex,
       araPassenger,
       grip,
     );

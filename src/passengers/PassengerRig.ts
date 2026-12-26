@@ -8,51 +8,9 @@ import type {
   Transform,
   Vec3,
 } from '../types';
-import { GNM_PEOPLE, type GnmPartData } from './gnmData';
 import { AraVisual, type AraPassengerSpec } from './AraPassenger';
 import { strapGripPointAtAngle, type GripAssignment } from './GripPoints';
 import { solveArmIk } from './armIk';
-
-/** Number of GNM-generated passengers available (first N spawns use them). */
-export const GNM_PASSENGER_COUNT = GNM_PEOPLE.length;
-export const gnmMassKg = (i: number): number => GNM_PEOPLE[i].massKg;
-
-// Decoded GNM geometries are shared across respawns and never disposed.
-const gnmGeometryCache = new Map<string, THREE.BufferGeometry>();
-
-function decodeBase64(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-
-function gnmPartGeometry(personIndex: number, key: RagdollPartKey): THREE.BufferGeometry {
-  const cacheKey = `${personIndex}:${key}`;
-  const cached = gnmGeometryCache.get(cacheKey);
-  if (cached) return cached;
-
-  const part: GnmPartData = GNM_PEOPLE[personIndex].parts[key];
-  const posBytes = decodeBase64(part.p);
-  const posI16 = new Int16Array(posBytes.buffer, posBytes.byteOffset, posBytes.byteLength / 2);
-  const positions = new Float32Array(posI16.length);
-  for (let i = 0; i < posI16.length; i++) positions[i] = posI16[i] / 1000;
-
-  const colBytes = decodeBase64(part.c);
-  const colors = new Float32Array(colBytes.length);
-  for (let i = 0; i < colBytes.length; i++) colors[i] = colBytes[i] / 255;
-
-  const idxBytes = decodeBase64(part.i);
-  const indices = new Uint16Array(idxBytes.buffer, idxBytes.byteOffset, idxBytes.byteLength / 2);
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.computeVertexNormals(); // normals not stored (saves ~25% data)
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.setIndex(new THREE.BufferAttribute(indices, 1));
-  gnmGeometryCache.set(cacheKey, geo);
-  return geo;
-}
 
 export interface PassengerAppearance {
   heightScale: number;
@@ -146,11 +104,8 @@ export class PassengerRig {
     public homeYaw: number,
     readonly pose: PoseType,
     readonly appearance: PassengerAppearance,
-    /** When set, visual meshes come from this GNM-generated person instead
-     *  of capsules. Physics specs, bones and poses are unchanged. */
-    readonly gnmIndex: number | null = null,
-    /** Ara passenger spec: skinned GLB replaces the GNM meshes once loaded
-     *  (GNM parts remain as fallback). Physics specs are unchanged. */
+    /** Ara passenger spec: skinned GLB replaces the capsule fallback
+     *  meshes once loaded. Physics specs are unchanged. */
     readonly araPassenger: AraPassengerSpec | null = null,
     /** Handhold this passenger grips while standing (strap ring / pole). */
     readonly grip: GripAssignment | null = null,
@@ -172,8 +127,7 @@ export class PassengerRig {
     const calfHalfH = 0.15 * h;
 
     this.armUpperLength = (upperArmHalfH + upperArmR * 0.55) * 2;
-    // Forearm marker offset + hand length beyond it (GNM forearm meshes
-    // extend ~0.32m past the marker to the fingertips).
+    // Forearm marker offset + hand length beyond it.
     this.armForeLength = forearmHalfH + forearmR * 0.55 + 0.33 * h;
 
     const skinMat = new THREE.MeshStandardMaterial({
@@ -307,52 +261,8 @@ export class PassengerRig {
       },
     };
 
-    // Create visual meshes for each ragdoll segment. GNM passengers use
-    // generated body meshes (vertex colours); others use capsules. Both
-    // share the same 10 part groups driven by bones / ragdoll transforms.
-    if (gnmIndex !== null) {
-      const gnmMat = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.68,
-      });
-      this.materials.push(gnmMat);
-      const makeGnmGroup = (key: RagdollPartKey) => {
-        const g = new THREE.Group();
-        const mesh = new THREE.Mesh(gnmPartGeometry(gnmIndex, key), gnmMat);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        g.add(mesh);
-        this.visualGroup.add(g);
-        return g;
-      };
-      this.partMeshes = {
-        torso: makeGnmGroup('torso'),
-        head: makeGnmGroup('head'),
-        leftUpperArm: makeGnmGroup('leftUpperArm'),
-        leftForearm: makeGnmGroup('leftForearm'),
-        rightUpperArm: makeGnmGroup('rightUpperArm'),
-        rightForearm: makeGnmGroup('rightForearm'),
-        leftThigh: makeGnmGroup('leftThigh'),
-        leftCalf: makeGnmGroup('leftCalf'),
-        rightThigh: makeGnmGroup('rightThigh'),
-        rightCalf: makeGnmGroup('rightCalf'),
-      };
-      if (pose === 'phone') {
-        const phoneGeo = new THREE.BoxGeometry(0.065, 0.12, 0.012);
-        const phoneMat = new THREE.MeshStandardMaterial({
-          color: 0x1b263b,
-          emissive: 0x72efdd,
-          emissiveIntensity: 1.2,
-        });
-        this.geometries.push(phoneGeo);
-        this.materials.push(phoneMat);
-        const phoneMesh = new THREE.Mesh(phoneGeo, phoneMat);
-        phoneMesh.position.set(0, -(forearmHalfH + forearmR * 0.7), 0.05);
-        phoneMesh.rotation.x = -0.6;
-        this.partMeshes.rightForearm.add(phoneMesh);
-      }
-    } else {
-      // Create visual meshes for each ragdoll segment
+    {
+      // Capsule fallback meshes (hidden once the Ara GLB loads).
       const makeCapsuleGroup = (
         radius: number,
         halfHeight: number,
@@ -445,7 +355,7 @@ export class PassengerRig {
           homePos,
           homeYaw,
           () => {
-            // Model loaded: hide the GNM fallback parts.
+            // Model loaded: hide the capsule fallback parts.
             for (const g of Object.values(this.partMeshes)) g.visible = false;
           },
           undefined,
@@ -697,7 +607,7 @@ export class PassengerRig {
   }
 
   /**
-   * Walking pose for boarding/alighting (GNM fallback skeleton; the Ara
+   * Walking pose for boarding/alighting (fallback skeleton; the Ara
    * visual gets the same phase via syncWalking). Legs/arms swing
    * opposite-phase; `phase` advances with distance travelled.
    */

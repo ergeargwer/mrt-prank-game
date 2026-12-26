@@ -107,9 +107,11 @@ try {
   // Fire every effect directly.
   await evaluate(`(() => { const s = window.__mrt.sound;
     s.doorOpen(); s.doorCloseWarning(); s.arriving('新埔'); s.departing();
-    s.complaints(6); s.scream(1); s.leverClick('P4'); s.leverClick('EB');
+    s.scream(1); s.leverClick('P4'); s.leverClick('EB');
     s.brakeSqueal(1); s.accelSurge(1); s.updateAmbient(80); return true; })()`);
   await sleep(1800);
+  console.log('no speech/complaints:', JSON.stringify(await evaluate(
+    '({speak: typeof window.__mrt.sound.speak, complaints: typeof window.__mrt.sound.complaints})')));
   console.log('all effects fired, ctx:', JSON.stringify(await evaluate('window.__mrt.sound.state()')));
 
   // Full station cycle triggers arriving/door/departure sounds.

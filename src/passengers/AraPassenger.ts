@@ -10,7 +10,7 @@ import { solveArmIk } from './armIk';
 /**
  * Ara passengers: Ara 3D Gen models (MakeHuman CC0), optimized with
  * tools/optimize-ara-model.py to ~10-12k tris / 3-5 draw calls / <800 KB
- * each in public/models/. They replace GNM passengers one-for-one;
+ * each in public/models/. One per pool slot;
  * physics, scoring and the 10-segment ragdoll are unchanged.
  *
  * Standing: the model's built-in Idle clip plays at the home slot.
@@ -59,7 +59,7 @@ export const WIFE_POOL_ID = 6;
  * Only 16-24 ride at once; each station exchanges a random subset so
  * faces change per station. Models load on demand (boarding ids are
  * prefetched during the preceding run), never all 48 up front.
- * GNM bodies remain only as the load-failure fallback.
+ * Capsule bodies remain only as the load-failure fallback.
  */
 // [massKg, ageYears, canSit] per pool id; ages/labels per MANIFEST.md.
 const POOL_META: Record<number, [number, number, boolean]> = {
@@ -133,7 +133,7 @@ function loadModel(modelFile: string): Promise<LoadedModel> {
 /**
  * Prefetch a pool model before its owner boards (called during the
  * preceding run once the exchange plan is known), so boarding never
- * pops in late. Failures are swallowed: the GNM fallback covers them.
+ * pops in late. Failures are swallowed: the capsule fallback covers them.
  */
 export function preloadAraModel(modelFile: string): void {
   if (typeof window === 'undefined') return;
@@ -144,7 +144,7 @@ const PART_KEYS = Object.keys(ARA_BONE_MAP) as RagdollPartKey[];
 
 export class AraVisual {
   readonly group = new THREE.Group();
-  /** True once the GLB has loaded and replaced the GNM fallback meshes. */
+  /** True once the GLB has loaded and replaced the capsule fallback meshes. */
   ready = false;
   readonly materials: THREE.MeshStandardMaterial[] = [];
 
@@ -212,15 +212,15 @@ export class AraVisual {
       this.setupModel(preloaded.scene, preloaded.animations);
       return;
     }
-    if (typeof window === 'undefined') return; // tests: keep GNM fallback
+    if (typeof window === 'undefined') return; // tests: keep capsule fallback
     loadModel(this.modelFile)
       .then(({ scene, animations }) => {
         if (this.disposed) return;
         this.setupModel(skeletonClone(scene) as THREE.Group, animations);
       })
       .catch((err) => {
-        // Keep the GNM fallback passenger visible if the model fails.
-        console.error(`Failed to load Ara model ${this.modelFile}, keeping GNM fallback:`, err);
+        // Keep the capsule fallback passenger visible if the model fails.
+        console.error(`Failed to load Ara model ${this.modelFile}, keeping capsule fallback:`, err);
         modelCache.delete(this.modelFile);
       });
   }

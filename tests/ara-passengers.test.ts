@@ -37,7 +37,7 @@ describe('ara passengers', () => {
     }
   });
 
-  it('ara rigs keep GNM fallback parts and unchanged physics specs', () => {
+  it('ara rigs keep capsule fallback parts and unchanged physics specs', () => {
     for (const spec of ARA_PASSENGERS) {
       const appearance = randomAppearance(spec.index);
       appearance.heightScale = 1;
@@ -48,7 +48,6 @@ describe('ara passengers', () => {
         Math.PI * 0.5,
         'idle',
         appearance,
-        spec.index < 24 ? spec.index : null,
         spec,
       );
       expect(rig.araPassenger).toBe(spec);
