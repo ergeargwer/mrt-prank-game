@@ -4,15 +4,16 @@ import { PassengerRig, randomAppearance } from '../src/passengers/PassengerRig';
 import { ARA_PASSENGERS } from '../src/passengers/AraPassenger';
 
 describe('seated passengers', () => {
-  it('layout keeps totals, seats 9 at 16, 10 at 20, 11 at 24 (Ara seated pose)', () => {
+  it('layout keeps totals, >70% seated at every density (12/16, 15/20, 18/24, 32/40)', () => {
     const araIndices = new Set(ARA_PASSENGERS.map((p) => p.index));
-    for (const [count, seatedCount] of [[16, 9], [20, 10], [24, 11]] as const) {
+    for (const [count, seatedCount] of [[16, 12], [20, 15], [24, 18], [32, 24], [40, 32]] as const) {
       const layout = generatePassengerLayout(count);
       expect(layout).toHaveLength(count);
       const seated = layout
         .map((slot, idx) => ({ slot, idx }))
         .filter(({ slot }) => slot.pose === 'seated');
       expect(seated).toHaveLength(seatedCount);
+      expect(seatedCount / count).toBeGreaterThan(0.7);
       for (const { slot, idx } of seated) {
         expect(araIndices.has(idx)).toBe(true); // seated Ara procedural pose
         // On a bench: |z| at bench centre, x inside a seat bay.

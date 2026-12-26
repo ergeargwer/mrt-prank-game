@@ -11,10 +11,11 @@ function seeded(seed: number): () => number {
 }
 
 describe('carriage advertisements', () => {
-  it('has exactly 20 unique fictional designs with full copy', () => {
-    expect(AD_DESIGNS).toHaveLength(20);
-    expect(new Set(AD_DESIGNS.map((d) => d.id)).size).toBe(20);
-    expect(new Set(AD_DESIGNS.map((d) => d.category)).size).toBe(20);
+  it('has exactly 30 unique fictional designs with full copy, 10 ortho-themed', () => {
+    expect(AD_DESIGNS).toHaveLength(30);
+    expect(new Set(AD_DESIGNS.map((d) => d.id)).size).toBe(30);
+    expect(new Set(AD_DESIGNS.map((d) => d.category)).size).toBe(30);
+    expect(AD_DESIGNS.filter((d) => d.ortho)).toHaveLength(10);
     for (const d of AD_DESIGNS) {
       expect(d.brand.length).toBeGreaterThan(0);
       expect(d.title.length).toBeGreaterThan(0);
@@ -31,7 +32,7 @@ describe('carriage advertisements', () => {
       for (let i = 1; i < a.length; i++) expect(a[i]).not.toBe(a[i - 1]);
       for (const i of a) {
         expect(i).toBeGreaterThanOrEqual(0);
-        expect(i).toBeLessThan(20);
+        expect(i).toBeLessThan(30);
       }
     }
   });
@@ -46,19 +47,30 @@ describe('carriage advertisements', () => {
     }
   });
 
-  it('covers all 20 designs over repeated reshuffles', () => {
+  it('covers all 30 designs over repeated reshuffles', () => {
     const seen = new Set<number>();
     let prev: number[] = [];
     for (let round = 0; round < 20; round++) {
       prev = assignAds(14, prev, seeded(round * 104729 + 7));
       prev.forEach((i) => seen.add(i));
     }
-    expect(seen.size).toBe(20);
+    expect(seen.size).toBe(30);
   });
 
   it('handles more slots than designs without adjacent repeats', () => {
     const a = assignAds(45, [], seeded(99));
     expect(a).toHaveLength(45);
     for (let i = 1; i < a.length; i++) expect(a[i]).not.toBe(a[i - 1]);
+  });
+});
+
+describe('ortho ad weighting', () => {
+  it('about a third of the 14 slots are ortho designs each station', () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const a = assignAds(14, [], seeded(seed * 31337));
+      const orthoCount = a.filter((i) => AD_DESIGNS[i].ortho).length;
+      expect(orthoCount).toBe(5); // round(14/3)
+      expect(new Set(a).size).toBe(14);
+    }
   });
 });

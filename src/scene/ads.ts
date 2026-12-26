@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 
 /**
- * Carriage advertisements: 20 original fictional designs (no real
+ * Carriage advertisements: 30 original fictional designs (no real
  * brands/trademarks), drawn procedurally on canvas textures and
- * randomly re-assigned to the ad slots at every station.
+ * randomly re-assigned to the ad slots at every station. Ten are
+ * orthopaedic/rehab/fall-injury themed (2026-12-27 user direction:
+ * 增加很多骨科廣告, hinting fall victims should visit them) and are
+ * weighted to about a third of the slots each station.
  *
  * Formats mirror common Taipei MRT placements:
  *  - 'lightbox'  wide strip above the windows / seats
@@ -25,12 +28,16 @@ export interface AdDesign {
   accent: string;
   ink: string;
   motif: MotifKind;
+  /** Orthopaedic / rehab / fall-injury themed; weighted in assignAds. */
+  ortho?: boolean;
 }
 
 type MotifKind =
   | 'cup' | 'signal' | 'card' | 'house' | 'book' | 'plane' | 'phone'
   | 'drop' | 'store' | 'shield' | 'dumbbell' | 'play' | 'bag' | 'car'
-  | 'glasses' | 'tooth' | 'paw' | 'gamepad' | 'heart' | 'handrail';
+  | 'glasses' | 'tooth' | 'paw' | 'gamepad' | 'heart' | 'handrail'
+  | 'bone' | 'cross' | 'steps' | 'brace' | 'patch' | 'pill' | 'bell'
+  | 'cane' | 'spine' | 'bandage';
 
 export const AD_DESIGNS: AdDesign[] = [
   { id: 'tea', category: '手搖飲', brand: '山茶堂', title: '珍珠鮮奶茶', sub: '現煮黑糖珍珠．第二杯半價', badge: '買一送一', bg: '#fdf1e0', accent: '#c96a1e', ink: '#4a2c10', motif: 'cup' },
@@ -53,7 +60,19 @@ export const AD_DESIGNS: AdDesign[] = [
   { id: 'game', category: '遊戲', brand: '星際遠征', title: '手遊公測開跑', sub: '登入送十連抽．跨平台', badge: '免費下載', bg: '#241f3d', accent: '#9b7ff0', ink: '#f0edff', motif: 'gamepad' },
   { id: 'charity', category: '公益宣導', brand: '台灣心基金會', title: '捐血一袋救人', sub: '全台捐血站．定期捐血', badge: '公益宣導', bg: '#fdecec', accent: '#d92b2b', ink: '#4d1010', motif: 'heart' },
   { id: 'mrt-psa', category: '捷運宣導', brand: '台北捷運', title: '緊握扶手', sub: '博愛座禮讓需要的人', badge: '乘車禮儀', bg: '#e6f2fb', accent: '#0070bd', ink: '#123a5c', motif: 'handrail' },
+  // ---- Orthopaedic / rehab / fall-injury block (all fictional) ----
+  { id: 'ortho-clinic', category: '骨科診所', brand: '安骨骨科診所', title: '跌倒了嗎？骨科免等', sub: '扭傷拉傷．當日看診', badge: '免預約', bg: '#e8f4fb', accent: '#0e7bb8', ink: '#0d3550', motif: 'bone', ortho: true },
+  { id: 'rehab', category: '復健科', brand: '樂活復健科', title: '跌傷復健找我們', sub: '電療熱敷．徒手治療', badge: '健保特約', bg: '#eaf7ee', accent: '#1d9a5f', ink: '#0f4028', motif: 'cross', ortho: true },
+  { id: 'physio', category: '物理治療', brand: '步步物理治療所', title: '扭傷拉傷別硬撐', sub: '運動復健．肌力訓練', badge: '首次評估免費', bg: '#fdf3e3', accent: '#d98a06', ink: '#4d3405', motif: 'steps', ortho: true },
+  { id: 'brace', category: '護具', brand: '穩膝護具', title: '護膝護腰跌不怕', sub: '支撐加壓．透氣不悶熱', badge: '第二件半價', bg: '#eef0fb', accent: '#4a55c4', ink: '#1d2450', motif: 'brace', ortho: true },
+  { id: 'patch', category: '痠痛貼布', brand: '貼貼樂', title: '摔到哪裡貼哪裡', sub: '涼感鎮痛．八小時長效', badge: '買二送一', bg: '#e6f7f5', accent: '#0a9a8c', ink: '#0a3d38', motif: 'patch', ortho: true },
+  { id: 'calcium', category: '鈣片保健', brand: '骨力鈣', title: '骨頭硬朗不怕跌', sub: '鈣加維生素D．每日一錠', badge: '會員價', bg: '#fdf6e0', accent: '#c79a0a', ink: '#4a3a05', motif: 'pill', ortho: true },
+  { id: 'fall-alarm', category: '跌倒警報器', brand: '安心守護', title: '跌倒自動求救', sub: '偵測跌倒．即時通知家人', badge: '首月免費', bg: '#fdecec', accent: '#d92b2b', ink: '#4d1010', motif: 'bell', ortho: true },
+  { id: 'cane', category: '助行器', brand: '扶手杖', title: '站穩每一步', sub: '輕量鋁合金．高度可調', badge: '敬老優惠', bg: '#f3ece2', accent: '#8a5a2b', ink: '#3d2810', motif: 'cane', ortho: true },
+  { id: 'spine', category: '整脊中心', brand: '脊安整脊中心', title: '閃到腰？找我們', sub: '脊椎調理．姿勢矯正', badge: '預約制', bg: '#eceafd', accent: '#6a4ac4', ink: '#281a50', motif: 'spine', ortho: true },
+  { id: 'icepack', category: '急救用品', brand: '急救小包', title: '扭傷先冰敷', sub: '冷熱兩用．隨身攜帶', badge: '超商有售', bg: '#e6f2fb', accent: '#2b7bbb', ink: '#14344d', motif: 'bandage', ortho: true },
 ];
+
 
 const FONT = '"Noto Sans TC","Microsoft JhengHei",sans-serif';
 type Ctx = CanvasRenderingContext2D;
@@ -259,6 +278,105 @@ function drawMotif(ctx: Ctx, kind: MotifKind, accent: string, ink: string): void
       ctx.fillRect(-4, -52, 8, 40);
       break;
     }
+    case 'bone': {
+      ctx.save(); ctx.rotate(-0.7);
+      ctx.fillRect(-34, -11, 68, 22);
+      for (const [x, y] of [[-38, -14], [-38, 14], [38, -14], [38, 14]] as const) {
+        ctx.beginPath(); ctx.arc(x, y, 15, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+      break;
+    }
+    case 'cross': {
+      ctx.beginPath(); ctx.arc(0, 0, 48, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-11, -30, 22, 60);
+      ctx.fillRect(-30, -11, 60, 22);
+      break;
+    }
+    case 'steps': {
+      ctx.beginPath(); ctx.ellipse(-20, 18, 15, 26, 0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(20, -20, 15, 26, 0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(-30, 48, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(10, 10, 8, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
+    case 'brace': {
+      ctx.beginPath(); ctx.roundRect(-26, -50, 52, 100, 16); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-26, -34, 52, 9);
+      ctx.fillRect(-26, 25, 52, 9);
+      ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = accent;
+      ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
+    case 'patch': {
+      ctx.save(); ctx.rotate(-0.18);
+      ctx.beginPath(); ctx.roundRect(-46, -34, 92, 68, 10); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.roundRect(-30, -20, 60, 40, 7); ctx.fill();
+      ctx.restore();
+      break;
+    }
+    case 'pill': {
+      ctx.save(); ctx.rotate(-0.6);
+      ctx.beginPath(); ctx.roundRect(-48, -19, 96, 38, 19); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.roundRect(0, -19, 48, 38, 19); ctx.fill();
+      ctx.fillRect(0, -19, 20, 38);
+      ctx.restore();
+      break;
+    }
+    case 'bell': {
+      ctx.beginPath();
+      ctx.moveTo(0, -46);
+      ctx.quadraticCurveTo(34, -40, 34, 6);
+      ctx.lineTo(44, 30); ctx.lineTo(-44, 30); ctx.lineTo(-34, 6);
+      ctx.quadraticCurveTo(-34, -40, 0, -46);
+      ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 42, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 7; ctx.lineCap = 'round';
+      for (const dir of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(dir * 30, -28, 18, dir > 0 ? -1.1 : Math.PI - 0.5, dir > 0 ? 0.5 : Math.PI + 1.1, dir < 0);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'cane': {
+      ctx.lineWidth = 11; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(6, -34, 20, Math.PI, Math.PI * 2.15);
+      ctx.lineTo(26, 48);
+      ctx.stroke();
+      ctx.fillRect(12, 46, 28, 9);
+      break;
+    }
+    case 'spine': {
+      for (let i = 0; i < 5; i++) {
+        const w = 54 - Math.abs(i - 2) * 7;
+        const x = Math.sin(i * 1.1) * 7;
+        ctx.beginPath();
+        ctx.roundRect(x - w / 2, -50 + i * 21, w, 15, 6);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'bandage': {
+      for (const rot of [0.7, -0.7]) {
+        ctx.save(); ctx.rotate(rot);
+        ctx.beginPath(); ctx.roundRect(-52, -15, 104, 30, 15); ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.roundRect(-17, -17, 34, 34, 7); ctx.fill();
+      ctx.fillStyle = accent;
+      for (const [x, y] of [[-8, -8], [8, -8], [-8, 8], [8, 8]] as const) {
+        ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill();
+      }
+      break;
+    }
   }
 }
 
@@ -392,21 +510,42 @@ export function adTexture(design: AdDesign, format: AdFormat): THREE.CanvasTextu
  * where possible, no slot keeping its previous design (so every
  * station visibly reshuffles). Sampling without replacement when
  * slots <= designs guarantees uniqueness across the whole car.
+ * Orthopaedic/rehab designs are weighted to about a third of the
+ * slots (2026-12-27: 增加很多骨科廣告), spread evenly along the car.
  */
 export function assignAds(
   slotCount: number,
   previous: number[] = [],
   rng: () => number = Math.random,
 ): number[] {
-  const pool = AD_DESIGNS.map((_, i) => i);
-  // Fisher-Yates
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
+  const shuffle = (items: number[]): number[] => {
+    const arr = [...items];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  };
+  const orthoPool = shuffle(
+    AD_DESIGNS.map((d, i) => (d.ortho ? i : -1)).filter((i) => i >= 0),
+  );
+  const normalPool = shuffle(
+    AD_DESIGNS.map((d, i) => (d.ortho ? -1 : i)).filter((i) => i >= 0),
+  );
+  // About a third of the slots go to ortho designs, evenly spaced
+  // with a random phase so the pattern shifts each station.
+  const orthoTarget = Math.min(orthoPool.length, Math.round(slotCount / 3));
+  const orthoSlots = new Set<number>();
+  if (orthoTarget > 0) {
+    const phase = rng();
+    for (let k = 0; k < orthoTarget; k++) {
+      orthoSlots.add(Math.floor(((k + phase) * slotCount) / orthoTarget) % slotCount);
+    }
   }
   const result: number[] = [];
   const used = new Set<number>();
   for (let s = 0; s < slotCount; s++) {
+    const pool = orthoSlots.has(s) ? orthoPool : normalPool;
     let pick = pool.find(
       (i) => !used.has(i) && i !== previous[s] && i !== result[s - 1],
     );
@@ -420,7 +559,7 @@ export function assignAds(
     }
     result.push(pick);
     used.add(pick);
-    if (used.size === pool.length) used.clear();
+    if (used.size === AD_DESIGNS.length) used.clear();
   }
   return result;
 }

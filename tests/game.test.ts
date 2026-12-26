@@ -123,7 +123,7 @@ describe('Passenger layout & stress cap', () => {
       const slots = generatePassengerLayout(count);
       expect(slots).toHaveLength(count);
       for (const s of slots) {
-        expect(Math.abs(s.x)).toBeLessThanOrEqual(5.7);
+        expect(Math.abs(s.x)).toBeLessThanOrEqual(6.0);
         // Standing in the aisle; seated on the benches (|z| = 1.24).
         expect(Math.abs(s.z)).toBeLessThanOrEqual(s.pose === 'seated' ? 1.3 : 0.75);
       }

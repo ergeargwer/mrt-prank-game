@@ -73,11 +73,14 @@ describe('150 behaviour variants', () => {
     expect(stats.onboard).toBe(40);
     expect(stats.unlockedVariants).toBe(150);
     expect(stats.activeVariantKinds).toBeGreaterThan(60);
-    expect(stats.destinations.seated).toBeGreaterThan(0);
+    // 32 of 40 seated (>70% direction); 8 standing slots split
+    // door/strap/pole/wall/aisle.
+    expect(stats.destinations.seated).toBe(32);
+    expect(stats.seatedRatio).toBeCloseTo(0.8, 3);
     expect(stats.destinations.door ?? 0).toBeGreaterThan(0);
     expect(
       (stats.destinations.strap ?? 0) + (stats.destinations.pole ?? 0),
-    ).toBeGreaterThan(5);
+    ).toBeGreaterThanOrEqual(3);
     // Near-miss force triggers unstable reactions without mass falls.
     pm.applyTrainInertialEvent(0.42, 1, 1.2);
     const after = pm.getBehaviorStats();
@@ -89,13 +92,14 @@ describe('150 behaviour variants', () => {
   it('seats fill first and boarders scan for a seat', async () => {
     const world = await createPhysicsWorld('rapier');
     const pm = new PassengerManager(world);
-    // 16 onboard: 9 of the 11 seated slots are in the first 16.
+    // 16 onboard: 12 of the first 16 slots are seated (75%).
     pm.spawnPassengers(16, mulberry32(7));
     let stats = pm.getBehaviorStats();
-    expect(stats.seatedCount).toBe(9);
-    expect(stats.seatedSlots).toBe(11);
-    // Four boarders, nobody alights: the 2 free seats (slots 17, 22)
-    // must be taken by boarders who scanned for them.
+    expect(stats.seatedCount).toBe(12);
+    expect(stats.seatedSlots).toBe(32);
+    expect(stats.seatedRatio).toBeGreaterThan(0.7);
+    // Four boarders, nobody alights: free seats are plentiful, so
+    // every boarder scans and finds one.
     pm.beginExchange(
       {
         stationIndex: 5,
@@ -108,9 +112,10 @@ describe('150 behaviour variants', () => {
     );
     stats = pm.getBehaviorStats();
     expect(stats.seatSearch.searched).toBe(4);
-    expect(stats.seatSearch.found).toBe(2);
+    expect(stats.seatSearch.found).toBe(4);
     expect(stats.seatSearch.failed).toBe(4 - stats.seatSearch.found);
-    // Walk + scan completes; all 11 seats occupied.
+    // Walk + scan completes; seat-fill also moves standing
+    // sit-capable passengers into empty seats.
     for (let i = 0; i < 60 * 30 && pm.isExchanging(); i++) {
       pm.updatePreStep(1 / 60, 0);
       world.step(1 / 60);
@@ -119,8 +124,7 @@ describe('150 behaviour variants', () => {
     expect(pm.isExchanging()).toBe(false);
     stats = pm.getBehaviorStats();
     expect(stats.onboard).toBe(20);
-    expect(stats.seatedCount).toBe(11);
-    expect(stats.seatedRatio).toBeCloseTo(0.55, 3);
+    expect(stats.seatedRatio).toBeGreaterThan(0.7);
     pm.clear();
     world.dispose();
   }, 30000);

@@ -154,61 +154,72 @@ const PART_KEYS: RagdollPartKey[] = [
 // ring or pole resists ~1.5-2x a free-standing passenger, seated most.
 
 /**
- * 40 slots in the car (11 seated incl. 3 priority-bay seats at
- * |x| = 5.45, 29 standing; seated count raised 2026-12-27 so most
- * passengers sit when seats are free — 盡量坐在位子上). Hand-curated collision-free grid inside
- * the aisle & door zones; bench centre |z| = 1.18, top y = 0.46,
- * seated root y = 0.01 puts the pelvis on the bench. Poles are at
- * (±2.6, ±0.52) and (0, ±0.82); seats occupy |z| >= 0.92. Standing
- * slots sit within arm reach of a strap ring (rails z=±0.46, rings
- * every 0.86m) or a pole so grip IK can plant the palm on the
- * handhold; see GripPoints.assignGrips. Slot order is spread across
- * the car so the first 16/20 slots already look like a full car.
+ * 40 slots in the car: 32 seated + 8 standing, so seated passengers
+ * are always >70% (2026-12-27 user direction: 坐著的人要超過70%).
+ * Seated slots match the visual bench seats one-to-one (MrtScene
+ * seat bays: end bays 3 seats at |x| = 4.97/5.45/5.93, centre bay
+ * 10 seats at pitch 0.52, both sides = 32); bench centre |z| = 1.18,
+ * top y = 0.46, seated root y = 0.01 puts the pelvis on the bench.
+ * The 8 standing slots (door/strap/pole/wall/aisle mix, within strap
+ * reach where pose is 'grab') are interleaved every 4th slot, so the
+ * first N slots are >=75% seated at every density (16/20/24/32) and
+ * 80% at the 40 rush-hour cap. Priority-bay seats are the navy pair
+ * nearest each door in the end bays (|x| = 4.97 and 5.45).
  */
-export const PASSENGER_SLOTS: PassengerSlotInfo[] = [
-  { x: -5.1, z: -0.42, yaw: 0, pose: 'grab' },
-  { x: -1.9, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
-  { x: 1.55, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
-  { x: -5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
-  { x: -2.0, z: -0.44, yaw: 0, pose: 'grab' },
-  { x: -2.45, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
-  { x: -0.2, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
-  { x: -0.35, z: -0.44, yaw: 0, pose: 'grab' },
-  { x: 0.55, z: 0.44, yaw: Math.PI, pose: 'grab' },
-  { x: 1.0, z: -0.2, yaw: -Math.PI * 0.5, pose: 'phone' },
-  { x: 5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
-  { x: 2.45, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
-  { x: 2.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
-  { x: 3.6, z: 0.44, yaw: Math.PI, pose: 'grab' },
-  { x: 0.75, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
-  { x: 5.0, z: 0.42, yaw: Math.PI, pose: 'grab' },
-  { x: -4.7, z: 0.05, yaw: Math.PI * 0.5, pose: 'idle' },
-  { x: -5.45, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
-  { x: -2.55, z: 0.0, yaw: Math.PI * 0.5, pose: 'phone' },
-  { x: 2.55, z: 0.0, yaw: -Math.PI * 0.5, pose: 'phone' },
-  { x: -3.3, z: -0.45, yaw: 0, pose: 'grab' },
-  { x: 1.35, z: 0.45, yaw: Math.PI, pose: 'grab' },
-  { x: -0.9, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
-  { x: 0.15, z: -0.35, yaw: -0.15, pose: 'idle' },
-  // Rush-hour extra standing slots (25..40): second row against the
-  // seat backs (|z| = 0.62) plus car-end spots, offset from row one.
-  { x: -5.6, z: -0.12, yaw: Math.PI * 0.5, pose: 'idle' },
-  { x: -4.34, z: 0.62, yaw: Math.PI, pose: 'grab' },
-  { x: -4.34, z: -0.62, yaw: 0, pose: 'grab' },
-  { x: -3.48, z: 0.62, yaw: Math.PI, pose: 'grab' },
-  { x: -3.48, z: -0.62, yaw: 0, pose: 'grab' },
-  { x: -1.76, z: 0.62, yaw: Math.PI, pose: 'grab' },
-  { x: -1.76, z: -0.62, yaw: 0, pose: 'phone' },
-  { x: -0.7, z: 0.02, yaw: Math.PI * 0.5, pose: 'idle' },
-  { x: 0.7, z: -0.02, yaw: -Math.PI * 0.5, pose: 'idle' },
-  { x: 1.68, z: 0.62, yaw: Math.PI, pose: 'grab' },
-  { x: 1.68, z: -0.62, yaw: 0, pose: 'grab' },
-  { x: 3.4, z: 0.62, yaw: Math.PI, pose: 'phone' },
-  { x: 3.4, z: -0.62, yaw: 0, pose: 'grab' },
-  { x: 4.26, z: 0.62, yaw: Math.PI, pose: 'grab' },
-  { x: 4.26, z: -0.62, yaw: 0, pose: 'phone' },
-  { x: 5.6, z: 0.12, yaw: -Math.PI * 0.5, pose: 'idle' },
+const SEATED_XS = [
+  -5.93, -5.45, -4.97,
+  -2.34, -1.82, -1.3, -0.78, -0.26, 0.26, 0.78, 1.3, 1.82, 2.34,
+  4.97, 5.45, 5.93,
 ];
+
+/** Seated slots ordered to spread across the car (ends/centre/sides). */
+function seatedSlotsSpread(): PassengerSlotInfo[] {
+  const bySpread = [...SEATED_XS].sort((a, b) => {
+    const ka = Math.abs(Math.abs(a) - 3.2);
+    const kb = Math.abs(Math.abs(b) - 3.2);
+    return kb - ka;
+  });
+  const slots: PassengerSlotInfo[] = [];
+  bySpread.forEach((x, i) => {
+    // Alternate sides, and flip the second half so early slots cover
+    // both walls along the whole car length.
+    const backFirst = i % 2 === 0;
+    const sides = backFirst ? [-1, 1] : [1, -1];
+    for (const side of sides) {
+      slots.push({
+        x,
+        y: 0.01,
+        z: side * 1.24,
+        yaw: side < 0 ? 0 : Math.PI,
+        pose: 'seated',
+      });
+    }
+  });
+  return slots;
+}
+
+const STANDING_SLOTS: PassengerSlotInfo[] = [
+  { x: -2.0, z: -0.44, yaw: 0, pose: 'grab' }, // strap
+  { x: 3.6, z: -0.44, yaw: 0, pose: 'grab' }, // door
+  { x: -5.1, z: -0.42, yaw: 0, pose: 'grab' }, // wall
+  { x: 1.35, z: 0.45, yaw: Math.PI, pose: 'grab' }, // strap
+  { x: -3.3, z: -0.45, yaw: 0, pose: 'grab' }, // door
+  { x: 5.0, z: 0.42, yaw: Math.PI, pose: 'grab' }, // wall
+  { x: -0.35, z: -0.44, yaw: 0, pose: 'grab' }, // pole
+  { x: 0.7, z: -0.02, yaw: -Math.PI * 0.5, pose: 'phone' }, // aisle
+];
+
+export const PASSENGER_SLOTS: PassengerSlotInfo[] = (() => {
+  const seated = seatedSlotsSpread();
+  const slots: PassengerSlotInfo[] = [];
+  let s = 0;
+  for (let i = 0; i < 40; i++) {
+    // Standing slot every 4th position: first N slots stay >=75% seated.
+    if (i % 4 === 3 && s < STANDING_SLOTS.length) slots.push(STANDING_SLOTS[s++]);
+    else slots.push(seated.shift() as PassengerSlotInfo);
+  }
+  return slots;
+})();
 
 export function generatePassengerLayout(count: number): PassengerSlotInfo[] {
   return PASSENGER_SLOTS.slice(0, Math.min(count, PASSENGER_SLOTS.length));
@@ -343,7 +354,7 @@ export class PassengerManager {
     // Preference-weighted greedy matching with seats first
     // (2026-12-27: 盡量坐在位子上): seated slots are matched before
     // standing ones so a free seat is never left empty while a
-    // sit-capable boarder stands. Priority-bay seats (|x| = 5.45)
+    // sit-capable boarder stands. Priority-bay seats (|x| = 4.97/5.45)
     // go to elders/expectant passengers first; other seats prefer
     // car-end spots for the young (window-ish) and aisle-adjacent
     // spots for everyone else. Standing slots then match by
@@ -376,7 +387,7 @@ export class PassengerManager {
           // except people who cannot / must not sit.
           const sitCapable = (spec?.canSit ?? true) && poolId !== WIFE_POOL_ID;
           score += sitCapable ? 100 : -100;
-          const priorityBay = Math.abs(slot.x) >= 5.4;
+          const priorityBay = Math.abs(slot.x) >= 4.9 && Math.abs(slot.x) <= 5.6;
           if (priorityBay) score += needsPriority ? 30 : -6;
           else if (age <= 25) score += Math.abs(slot.x) * 0.6; // ends first
           else score -= Math.abs(slot.x) * 0.4; // nearer the doors

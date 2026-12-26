@@ -65,22 +65,25 @@ export const WIFE_POOL_ID = 6;
  * only as the load-failure fallback.
  */
 // [massKg, ageYears, canSit] per pool id; ages/labels per MANIFEST.md.
+// canSit is true for nearly everyone since 2026-12-27 (>70% seated
+// direction); only couriers with a delivery box (外送員) cannot sit.
+// Standing preference by type lives in destinationWeights instead.
 const POOL_META: Record<number, [number, number, boolean]> = {
-  0: [68, 17, false], 1: [54, 16, true], 2: [76, 72, true],
+  0: [68, 17, true], 1: [54, 16, true], 2: [76, 72, true],
   3: [60, 58, true], 5: [52, 28, true], 7: [64, 24, true],
-  8: [80, 35, false], 10: [57, 70, true], 12: [70, 19, false],
-  13: [49, 21, false], 14: [66, 62, true], 15: [74, 38, true],
-  16: [58, 48, true], 17: [62, 45, true], 18: [45, 24, false],
-  19: [82, 29, true], 20: [56, 55, true], 21: [69, 18, false],
+  8: [80, 35, true], 10: [57, 70, true], 12: [70, 19, true],
+  13: [49, 21, true], 14: [66, 62, true], 15: [74, 38, true],
+  16: [58, 48, true], 17: [62, 45, true], 18: [45, 24, true],
+  19: [82, 29, true], 20: [56, 55, true], 21: [69, 18, true],
   22: [51, 75, true], 23: [73, 34, true],
-  24: [50, 15, false], 25: [58, 16, false], 26: [56, 27, true],
+  24: [50, 15, true], 25: [58, 16, true], 26: [56, 27, true],
   27: [74, 41, true], 28: [52, 78, true], 29: [63, 80, true],
-  30: [59, 33, false], 31: [72, 36, false], 32: [57, 26, true],
-  33: [76, 29, false], 34: [64, 44, true], 35: [70, 38, false],
-  36: [53, 20, false], 37: [66, 22, false], 38: [62, 52, true],
+  30: [59, 33, true], 31: [72, 36, true], 32: [57, 26, true],
+  33: [76, 29, true], 34: [64, 44, true], 35: [70, 38, false],
+  36: [53, 20, true], 37: [66, 22, true], 38: [62, 52, true],
   39: [78, 58, true], 40: [55, 23, true], 41: [68, 25, true],
   42: [58, 66, true], 43: [60, 34, true], 44: [57, 31, true],
-  45: [71, 33, true], 46: [52, 17, false], 47: [65, 71, true],
+  45: [71, 33, true], 46: [52, 17, true], 47: [65, 71, true],
 };
 
 const POOL_LABELS: Record<number, string> = {
@@ -101,7 +104,7 @@ export const ARA_PASSENGERS: AraPassengerSpec[] = [
     ageYears,
     canSit,
   })),
-  { index: 4, modelFile: 'passenger-b.glb', massKg: 72, label: 'commuter male', ageYears: 45, canSit: false },
+  { index: 4, modelFile: 'passenger-b.glb', massKg: 72, label: 'commuter male', ageYears: 45, canSit: true },
   { index: 6, modelFile: 'wife.glb', massKg: 62, label: 'wife', ageYears: 50, canSit: true, gripSide: 'Right' as const },
   { index: 9, modelFile: 'passenger-a.glb', massKg: 55, label: 'office female', ageYears: 32, canSit: true },
   { index: 11, modelFile: 'passenger-c.glb', massKg: 58, label: 'elder female', ageYears: 68, canSit: true },

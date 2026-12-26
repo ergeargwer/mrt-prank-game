@@ -100,9 +100,11 @@ describe('fall recovery: grab nearest handhold, do not return', () => {
     expect(sawSheepish).toBe(true);
     const after = pm.getGripInfo();
     const standing = after.filter((g) => g.state === 'standing');
-    expect(standing.length).toBeGreaterThan(20);
+    // Most passengers are seated now (>70%) and harder to knock
+    // down; the rest recover to standing.
+    expect(standing.length).toBeGreaterThan(14);
     // Recovered passengers grip a handhold (most of them).
-    expect(standing.filter((g) => g.grip).length).toBeGreaterThan(10);
+    expect(standing.filter((g) => g.grip).length).toBeGreaterThan(5);
     void collisionEvents;
   }, 30000);
 });
