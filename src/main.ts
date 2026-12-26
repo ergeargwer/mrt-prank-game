@@ -11,6 +11,7 @@ import type {
   Vec3,
 } from './types';
 import { HudOverlay, leverAction, type LeverNotch, type StationHudState } from './ui/HudOverlay';
+import { SoundEngine, shouldScream } from './audio/SoundEngine';
 import {
   planExchange,
   StationJourney,
@@ -53,6 +54,13 @@ async function bootstrap() {
   onResize();
 
   const game = new GameLogic(initialEngine, initialCount);
+
+  // Procedural sound effects; AudioContext unlocks on first interaction.
+  const sound = new SoundEngine();
+  const unlockSound = () => sound.unlock();
+  window.addEventListener('pointerdown', unlockSound);
+  window.addEventListener('keydown', unlockSound);
+  window.addEventListener('touchstart', unlockSound, { passive: true });
 
   const buildWorld = async (engine: PhysicsEngineType): Promise<PhysicsWorld> => {
     const world = await createPhysicsWorld(engine);
@@ -143,6 +151,8 @@ async function bootstrap() {
     if (journey.phase !== 'running') return;
     journey.phase = 'arriving';
     phaseTimer = 0;
+    sound.arriving(journey.nextStation.name);
+    sound.brakeSqueal(0.45);
     journey.arriveNext();
     mrtScene.setPlatformVisible(true);
     refreshStationSigns();
@@ -161,6 +171,7 @@ async function bootstrap() {
           game.speedKmh = 0;
           journey.phase = 'doorsOpening';
           phaseTimer = 0;
+          sound.doorOpen();
           refreshStationSigns();
         }
         break;
@@ -200,6 +211,7 @@ async function bootstrap() {
         if (dwellTimer >= 4 && !passengerManager.isExchanging()) {
           journey.phase = 'doorsClosing';
           phaseTimer = 0;
+          sound.doorCloseWarning();
         }
         break;
       case 'doorsClosing': {
@@ -208,6 +220,7 @@ async function bootstrap() {
         if (t >= 1) {
           journey.phase = 'departing';
           phaseTimer = 0;
+          sound.departing();
           mrtScene.setPlatformVisible(false);
           planNextExchange();
           refreshStationSigns();
@@ -289,6 +302,19 @@ async function bootstrap() {
       res.impulsePerKg,
     );
     game.recordKnockdowns(newlyKnocked, 0, 0);
+
+    if (action === 'emergency') {
+      sound.brakeSqueal(1);
+      sound.scream(1);
+    } else if (action === 'decelerate') {
+      sound.brakeSqueal(res.charge);
+    } else {
+      sound.accelSurge(res.charge);
+    }
+    if (shouldScream({ emergency: false, knocked: newlyKnocked })) {
+      sound.scream(0.8);
+    }
+    sound.complaints(newlyKnocked);
   };
 
   const hud = new HudOverlay(appEl, {
@@ -338,6 +364,19 @@ async function bootstrap() {
       hud.showToast(`已調整乘客人數為 ${count} 人`, 1.5);
     },
     onSkipToStation: () => beginArriving(),
+    sound: {
+      initialMuted: sound.muted,
+      initialVolume: sound.volume,
+      onMutedChange: (muted) => {
+        sound.unlock();
+        sound.setMuted(muted);
+        if (!muted) sound.leverClick('N');
+      },
+      onVolumeChange: (volume) => {
+        sound.unlock();
+        sound.setVolume(volume);
+      },
+    },
   });
 
   if (startupWarning) {
@@ -367,6 +406,7 @@ async function bootstrap() {
   let lastLeverNotch: LeverNotch = 'N';
   const stepLeverPulses = () => {
     const notch = hud.leverNotch;
+    if (notch !== lastLeverNotch) sound.leverClick(notch);
     if (journey.phase !== 'running' || switchingEngine) {
       lastLeverNotch = notch;
       return;
@@ -426,6 +466,10 @@ async function bootstrap() {
 
         if (chainKnockdowns > 0) {
           game.recordKnockdowns(0, chainKnockdowns, Math.max(1, maxChainSeen));
+          if (shouldScream({ emergency: false, knocked: chainKnockdowns })) {
+            sound.scream(0.8);
+          }
+          sound.complaints(chainKnockdowns);
         }
 
         const activeDowned =
@@ -438,6 +482,7 @@ async function bootstrap() {
 
     }
 
+    sound.updateAmbient(game.speedKmh);
     mrtScene.update(dt * TIME_SCALE, game.speedKmh, game.visualAccelGs, game.cameraShake);
     renderer.render(mrtScene.scene, mrtScene.camera);
 
@@ -464,6 +509,7 @@ async function bootstrap() {
     exchangeLog,
     skipToStation: beginArriving,
     hud,
+    sound,
     phaseTimer: () => phaseTimer,
     segSeconds: SEGMENT_SECONDS,
     drawCalls: () => renderer.info.render.calls,

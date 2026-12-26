@@ -33,6 +33,13 @@ export interface HudCallbacks {
   onSwitchEngine: (engine: PhysicsEngineType) => void;
   onChangePassengerCount: (count: PassengerCountOption) => void;
   onSkipToStation: () => void;
+  /** Sound toggle/volume; initial state read from these getters. */
+  sound?: {
+    initialMuted: boolean;
+    initialVolume: number;
+    onMutedChange: (muted: boolean) => void;
+    onVolumeChange: (volume: number) => void;
+  };
 }
 export interface StationHudState {
   level: number;
@@ -129,6 +136,46 @@ export class HudOverlay {
     skip.textContent = '⏩';
     skip.addEventListener('click', () => callbacks.onSkipToStation());
     this.root.appendChild(skip);
+
+    if (callbacks.sound) {
+      const sound = callbacks.sound;
+      const box = document.createElement('div');
+      box.className = 'sound-box';
+      const btn = document.createElement('button');
+      btn.className = 'mini-sound';
+      btn.type = 'button';
+      btn.title = '音效開關';
+      btn.setAttribute('aria-label', '音效開關');
+      let muted = sound.initialMuted;
+      const renderBtn = () => {
+        btn.textContent = muted ? '🔇' : '🔊';
+        btn.setAttribute('aria-pressed', String(!muted));
+      };
+      renderBtn();
+      btn.addEventListener('click', () => {
+        muted = !muted;
+        renderBtn();
+        sound.onMutedChange(muted);
+      });
+      const slider = document.createElement('input');
+      slider.className = 'sound-volume';
+      slider.type = 'range';
+      slider.min = '0';
+      slider.max = '100';
+      slider.value = String(Math.round(sound.initialVolume * 100));
+      slider.title = '音量';
+      slider.setAttribute('aria-label', '音量');
+      slider.addEventListener('input', () => {
+        const v = Number(slider.value) / 100;
+        if (v > 0 && muted) {
+          muted = false;
+          renderBtn();
+        }
+        sound.onVolumeChange(v);
+      });
+      box.append(btn, slider);
+      this.root.appendChild(box);
+    }
 
     this.toastEl = document.createElement('div');
     this.toastEl.className = 'hud-toast hidden';
