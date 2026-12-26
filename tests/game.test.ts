@@ -135,7 +135,8 @@ describe('Passenger layout & stress cap', () => {
       expect(slots).toHaveLength(count);
       for (const s of slots) {
         expect(Math.abs(s.x)).toBeLessThanOrEqual(5.5);
-        expect(Math.abs(s.z)).toBeLessThanOrEqual(0.75);
+        // Standing in the aisle; seated on the benches (|z| = 1.24).
+        expect(Math.abs(s.z)).toBeLessThanOrEqual(s.pose === 'seated' ? 1.3 : 0.75);
       }
     }
   });

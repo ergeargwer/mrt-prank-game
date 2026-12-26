@@ -1,6 +1,6 @@
 export type PhysicsEngineType = 'rapier' | 'jolt';
 
-export type PoseType = 'grab' | 'phone' | 'idle';
+export type PoseType = 'grab' | 'phone' | 'idle' | 'seated';
 
 export type PassengerState = 'standing' | 'queued' | 'ragdoll' | 'recovering';
 

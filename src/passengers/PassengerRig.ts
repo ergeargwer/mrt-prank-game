@@ -616,6 +616,26 @@ export class PassengerRig {
       b.rightElbow.rotation.set(-1.35 + Math.sin(t * 4.0) * 0.03, 0, 0);
       b.leftShoulder.rotation.set(-0.58, 0.25, -0.08);
       b.leftElbow.rotation.set(-1.32, 0, 0);
+    } else if (this.pose === 'seated') {
+      // Seated on a bench: thighs forward, calves down, hands on lap.
+      // Sway rolls the torso along the train axis; the seat keeps the
+      // pelvis planted, so only the upper body leans.
+      b.pelvis.rotation.z = trainSwayZ * 0.05;
+      b.torso.rotation.set(-0.05, 0, Math.sin(t * 1.1) * 0.02 + trainSwayZ * 0.12);
+      const phoneDown = Math.sin(this.animSeed) > 0.2;
+      b.neck.rotation.set(
+        phoneDown ? 0.42 + Math.sin(t * 2.1) * 0.03 : 0.05,
+        Math.sin(t * 0.5) * 0.1,
+        -trainSwayZ * 0.05,
+      );
+      b.leftShoulder.rotation.set(-0.48, 0.12, -0.14);
+      b.leftElbow.rotation.set(phoneDown ? -1.15 : -0.8, 0, 0);
+      b.rightShoulder.rotation.set(-0.48, -0.12, 0.14);
+      b.rightElbow.rotation.set(phoneDown ? -1.18 : -0.84, 0, 0);
+      b.leftHip.rotation.set(-1.42, 0, -0.07);
+      b.leftKnee.rotation.set(1.38, 0, 0);
+      b.rightHip.rotation.set(-1.38, 0, 0.07);
+      b.rightKnee.rotation.set(1.34, 0, 0);
     } else {
       // Idle / zoning out (放空)
       b.leftShoulder.rotation.set(Math.sin(t * 1.4) * 0.06, 0, -0.12);
@@ -625,11 +645,13 @@ export class PassengerRig {
       b.neck.rotation.set(0.04, Math.sin(t * 0.7) * 0.18, Math.sin(t * 0.6) * 0.05);
     }
 
-    // Slight stance weight shift
-    b.leftHip.rotation.set(-0.04, 0, -0.04);
-    b.leftKnee.rotation.set(0.08, 0, 0);
-    b.rightHip.rotation.set(0.04, 0, 0.04);
-    b.rightKnee.rotation.set(0.05, 0, 0);
+    if (this.pose !== 'seated') {
+      // Slight stance weight shift
+      b.leftHip.rotation.set(-0.04, 0, -0.04);
+      b.leftKnee.rotation.set(0.08, 0, 0);
+      b.rightHip.rotation.set(0.04, 0, 0.04);
+      b.rightKnee.rotation.set(0.05, 0, 0);
+    }
 
     b.root.updateMatrixWorld(true);
   }

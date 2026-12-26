@@ -24,6 +24,8 @@ export interface KnockdownScoreEvent {
 
 export interface PassengerSlotInfo {
   x: number;
+  /** Root height offset; seated slots sit slightly above floor level. */
+  y?: number;
   z: number;
   yaw: number;
   pose: PoseType;
@@ -61,34 +63,43 @@ const PART_KEYS: RagdollPartKey[] = [
 ];
 
 function poseStability(pose: PoseType): number {
+  // Seated passengers only slide off on full-charge / emergency force
+  // (forceRatio up to ~1.12 decel, 1.45 emergency).
+  if (pose === 'seated') return 0.95 + Math.random() * 0.2; // 0.95 - 1.15
   if (pose === 'grab') return 0.72 + Math.random() * 0.22; // 0.72 - 0.94
   if (pose === 'idle') return 0.44 + Math.random() * 0.18; // 0.44 - 0.62
   return 0.22 + Math.random() * 0.15; // 'phone': 0.22 - 0.37
 }
 
 export function generatePassengerLayout(count: PassengerCountOption): PassengerSlotInfo[] {
-  // Hand-curated collision-free standing grid inside MRT aisle & door zones
+  // Hand-curated collision-free grid inside MRT aisle & door zones,
+  // plus seated passengers on the benches (seat bays x -5.45/0/5.45,
+  // bench centre |z| = 1.18, top y = 0.46; seated root y = 0.01 puts
+  // the pelvis on the bench). Seated slots replace standing slots, so
+  // totals stay 12/18/24: 4 seated at 12, 6 seated at 18/24. Seated
+  // spawn indices never collide with Ara indices (4/6/9/11) in any
+  // mode, so Ara passengers always stand.
   // Poles are at (±2.6, ±0.52) and (0, ±0.82); seats occupy |z| >= 0.92
   const candidateSlots: PassengerSlotInfo[] = [
     { x: -5.1, z: -0.42, yaw: 0, pose: 'grab' },
-    { x: -4.2, z: 0.42, yaw: Math.PI, pose: 'phone' },
-    { x: -3.5, z: -0.44, yaw: 0.2, pose: 'grab' },
-    { x: -3.2, z: 0.28, yaw: Math.PI * 0.7, pose: 'idle' },
+    { x: -1.9, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
+    { x: 1.55, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
+    { x: -5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
     { x: -2.0, z: -0.44, yaw: 0, pose: 'grab' },
     { x: -1.8, z: 0.42, yaw: Math.PI, pose: 'phone' },
     { x: -1.15, z: 0.02, yaw: Math.PI * 0.5, pose: 'idle' },
     { x: -0.55, z: -0.44, yaw: 0, pose: 'grab' },
     { x: 0.55, z: 0.44, yaw: Math.PI, pose: 'grab' },
     { x: 1.15, z: -0.05, yaw: -Math.PI * 0.5, pose: 'phone' },
-    { x: 1.8, z: -0.44, yaw: 0, pose: 'phone' },
+    { x: 5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
     { x: 2.0, z: 0.44, yaw: Math.PI, pose: 'grab' },
     { x: 3.2, z: -0.25, yaw: 0.4, pose: 'idle' },
     { x: 3.6, z: 0.44, yaw: Math.PI, pose: 'grab' },
-    { x: 4.3, z: -0.42, yaw: -0.2, pose: 'phone' },
+    { x: 0.75, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
     { x: 5.1, z: 0.42, yaw: Math.PI, pose: 'grab' },
     // Extra slots for 18 & 24 stress-test densities
     { x: -4.7, z: 0.05, yaw: Math.PI * 0.5, pose: 'idle' },
-    { x: 4.7, z: -0.05, yaw: -Math.PI * 0.5, pose: 'idle' },
+    { x: -5.45, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
     { x: -2.55, z: 0.0, yaw: Math.PI * 0.5, pose: 'phone' },
     { x: 2.55, z: 0.0, yaw: -Math.PI * 0.5, pose: 'phone' },
     { x: -1.35, z: -0.45, yaw: 0, pose: 'grab' },
@@ -152,7 +163,7 @@ export class PassengerManager {
       const pose: PoseType = araPassenger ? 'idle' : slot.pose;
       if (araPassenger) appearance.massKg = araPassenger.massKg;
       const rig = new PassengerRig(
-        { x: slot.x, y: 0, z: slot.z },
+        { x: slot.x, y: slot.y ?? 0, z: slot.z },
         slot.yaw,
         pose,
         appearance,

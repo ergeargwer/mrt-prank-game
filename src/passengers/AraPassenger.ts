@@ -100,6 +100,15 @@ export class AraVisual {
   private recoverHipsPos: THREE.Vector3 | null = null;
   private recoverProgress = 0;
 
+  // Last standing Idle pose, captured every standing frame. Recovery
+  // blends toward this snapshot instead of the mixer's live sample:
+  // THREE's PropertyMixer only writes a bone when its accumulated value
+  // changes between frames, so bones with a constant Idle track (legs,
+  // feet) are never rewritten after ragdoll overwrites them externally.
+  // Trusting mixer.update() to restore the pose leaves limbs scrambled.
+  private standingPose = new Map<string, THREE.Quaternion>();
+  private standingHipsPos: THREE.Vector3 | null = null;
+
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpQuat2 = new THREE.Quaternion();
   private readonly tmpVec = new THREE.Vector3();
@@ -109,38 +118,20 @@ export class AraVisual {
     private readonly homePos: Vec3,
     private readonly homeYaw: number,
     private readonly onReady: () => void,
+    /** Test hook: inject a preloaded model instead of fetching the GLB. */
+    preloaded?: LoadedModel,
   ) {
     this.group.position.set(homePos.x, homePos.y, homePos.z);
     this.group.rotation.y = homeYaw;
+    if (preloaded) {
+      this.setupModel(preloaded.scene, preloaded.animations);
+      return;
+    }
     if (typeof window === 'undefined') return; // tests: keep GNM fallback
     loadModel(this.modelFile)
       .then(({ scene, animations }) => {
         if (this.disposed) return;
-        const model = skeletonClone(scene) as THREE.Group;
-        model.traverse((obj) => {
-          if (obj instanceof THREE.Bone) this.bones.set(obj.name, obj);
-          if (obj instanceof THREE.Mesh) {
-            obj.castShadow = true;
-            obj.receiveShadow = true;
-            // Skinned bounds move with bones; avoid wrong frustum culling.
-            obj.frustumCulled = false;
-            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-            for (const m of mats) {
-              if (m instanceof THREE.MeshStandardMaterial && !this.materials.includes(m)) {
-                this.materials.push(m);
-              }
-            }
-          }
-        });
-        this.group.add(model);
-        const idle = animations.find((a) => a.name === 'Idle') ?? animations[0];
-        if (idle) {
-          this.mixer = new THREE.AnimationMixer(model);
-          this.mixer.clipAction(idle).play();
-          this.mixer.update(0);
-        }
-        this.ready = true;
-        this.onReady();
+        this.setupModel(skeletonClone(scene) as THREE.Group, animations);
       })
       .catch((err) => {
         // Keep the GNM fallback passenger visible if the model fails.
@@ -149,11 +140,58 @@ export class AraVisual {
       });
   }
 
+  private setupModel(model: THREE.Group, animations: THREE.AnimationClip[]): void {
+    model.traverse((obj) => {
+      if (obj instanceof THREE.Bone) this.bones.set(obj.name, obj);
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        // Skinned bounds move with bones; avoid wrong frustum culling.
+        obj.frustumCulled = false;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m instanceof THREE.MeshStandardMaterial && !this.materials.includes(m)) {
+            this.materials.push(m);
+          }
+        }
+      }
+    });
+    this.group.add(model);
+    const idle = animations.find((a) => a.name === 'Idle') ?? animations[0];
+    if (idle) {
+      this.mixer = new THREE.AnimationMixer(model);
+      this.mixer.clipAction(idle).play();
+      this.mixer.update(0);
+    }
+    this.captureStandingPose();
+    this.ready = true;
+    this.onReady();
+  }
+
+  private captureStandingPose(): void {
+    for (const bone of this.bones.values()) {
+      const existing = this.standingPose.get(bone.name);
+      if (existing) existing.copy(bone.quaternion);
+      else this.standingPose.set(bone.name, bone.quaternion.clone());
+    }
+    const hips = this.bones.get('Hips');
+    if (hips) {
+      if (this.standingHipsPos) this.standingHipsPos.copy(hips.position);
+      else this.standingHipsPos = hips.position.clone();
+    }
+  }
+
   /** Standing/queued: play Idle, sway with the train. */
   updateStanding(timeSec: number, trainSwayZ: number): void {
     if (!this.ready) return;
     this.ragdollActive = false;
-    this.recoverFrom = null;
+    if (this.recoverFrom) {
+      // Recovery ended (manager switched state): snap exactly to the
+      // standing pose. The mixer alone cannot do this for constant
+      // Idle tracks (see standingPose note).
+      this.applyStandingPose();
+      this.recoverFrom = null;
+    }
     this.group.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
     this.group.rotation.set(0, this.homeYaw, trainSwayZ * 0.05);
     if (this.mixer) {
@@ -164,6 +202,16 @@ export class AraVisual {
       this.mixer.update(dt);
     }
     this.lastIdleTime = timeSec;
+    this.captureStandingPose();
+  }
+
+  private applyStandingPose(): void {
+    for (const bone of this.bones.values()) {
+      const pose = this.standingPose.get(bone.name);
+      if (pose) bone.quaternion.copy(pose);
+    }
+    const hips = this.bones.get('Hips');
+    if (hips && this.standingHipsPos) hips.position.copy(this.standingHipsPos);
   }
 
   /**
@@ -232,31 +280,34 @@ export class AraVisual {
       this.recoverHipsPos = hips ? hips.position.clone() : null;
     }
     this.recoverProgress = 1 - (1 - this.recoverProgress) * (1 - alpha);
-    // Sample the Idle pose, then slerp each bone from the snapshot to it.
-    this.updateStandingPoseOnly(timeSec, trainSwayZ);
-    for (const bone of this.bones.values()) {
-      const from = this.recoverFrom.get(bone.name);
-      if (from) bone.quaternion.copy(from).slerp(bone.quaternion, this.recoverProgress);
-    }
-    const hips = this.bones.get('Hips');
-    if (hips && this.recoverHipsPos) {
-      const idlePos = hips.position.clone();
-      hips.position.copy(this.recoverHipsPos).lerp(idlePos, this.recoverProgress);
-    }
-    if (this.recoverProgress > 0.98) this.recoverFrom = null;
-  }
-
-  private updateStandingPoseOnly(timeSec: number, trainSwayZ: number): void {
+    // Slerp each bone from the ragdoll snapshot to the captured
+    // standing pose. (The previous code slerped toward
+    // bone.quaternion after copy(from) had already overwritten it — a
+    // self-slerp no-op that froze the lying pose, and the mixer's
+    // change detection never restored constant-track bones
+    // afterwards, leaving limbs scrambled after recovery.)
+    // The Idle clip is not advanced during recovery, so its phase
+    // resumes exactly at the captured standing pose.
     this.group.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
     this.group.rotation.set(0, this.homeYaw, trainSwayZ * 0.05);
-    if (this.mixer) {
-      const dt =
-        this.lastIdleTime === null
-          ? 0
-          : THREE.MathUtils.clamp(timeSec - this.lastIdleTime, 0, 0.1);
-      this.mixer.update(dt);
-    }
     this.lastIdleTime = timeSec;
+    for (const bone of this.bones.values()) {
+      const from = this.recoverFrom.get(bone.name);
+      const target = this.standingPose.get(bone.name);
+      if (from && target) {
+        bone.quaternion.copy(from).slerp(target, this.recoverProgress);
+      }
+    }
+    const hips = this.bones.get('Hips');
+    if (hips && this.recoverHipsPos && this.standingHipsPos) {
+      hips.position
+        .copy(this.recoverHipsPos)
+        .lerp(this.standingHipsPos, this.recoverProgress);
+    }
+    if (this.recoverProgress > 0.98) {
+      this.applyStandingPose();
+      this.recoverFrom = null;
+    }
   }
 
   private captureReference(reference: Record<RagdollPartKey, Transform>): void {
