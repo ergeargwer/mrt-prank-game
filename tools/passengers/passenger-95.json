@@ -1,0 +1,47 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-95",
+    "seed": 6035,
+    "gender": 1,
+    "ageYears": 30,
+    "asian": 0,
+    "african": 1,
+    "caucasian": 0,
+    "height": 0.484,
+    "weight": 0.54,
+    "muscle": 0.8,
+    "skin": "young_african_male",
+    "eyes": "brown",
+    "hair": "cornrows",
+    "hairColor": "#40260f",
+    "hairTint": "#40260f",
+    "shoes": "sneakers",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "football_shirt",
+    "bottom": "cargo_shorts",
+    "outfit": "none",
+    "garmentStyles": {
+      "football_shirt": {
+        "color": "#cdb4db",
+        "pattern": "jersey",
+        "color2": "#f1faee",
+        "number": 6
+      },
+      "cargo_shorts": {
+        "color": "#212529",
+        "pattern": "solid"
+      }
+    }
+  }
+}

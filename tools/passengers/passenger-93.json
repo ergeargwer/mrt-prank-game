@@ -1,0 +1,47 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-93",
+    "seed": 6009,
+    "gender": 1,
+    "ageYears": 42,
+    "asian": 0,
+    "african": 1,
+    "caucasian": 0,
+    "height": 0.475,
+    "weight": 0.52,
+    "muscle": 0.35,
+    "skin": "middleage_african_male",
+    "eyes": "blue",
+    "hair": "cornrows",
+    "hairColor": "#3a2317",
+    "hairTint": "#3a2317",
+    "shoes": "sandals",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "skinTint": "#f2e2d5",
+    "top": "tropical_short_shirt",
+    "bottom": "cargo_shorts",
+    "outfit": "none",
+    "garmentStyles": {
+      "tropical_short_shirt": {
+        "color": "#3a506b",
+        "pattern": "resort_geo",
+        "color2": "#80b918"
+      },
+      "cargo_shorts": {
+        "color": "#06d6a0",
+        "pattern": "solid"
+      }
+    }
+  }
+}

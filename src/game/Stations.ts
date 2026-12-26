@@ -42,9 +42,19 @@ export const BANNAN_STATIONS: StationInfo[] = [
 /** Start at 板橋 (busy interchange) heading east. */
 export const START_STATION_INDEX = 6;
 
-export const MIN_ONBOARD = 16;
-export const MAX_ONBOARD = 24;
-export const MAX_EXCHANGE = 8;
+export const MIN_ONBOARD = 18;
+export const MAX_ONBOARD = 40;
+export const MAX_EXCHANGE = 14;
+
+/**
+ * Rush-hour target onboard count for a station crowd level: quiet
+ * termini ~20, peak interchanges (台北車站/西門/板橋/忠孝復興)
+ * 36-40. `maxOnboard` caps it (URL ?max=, iPad perf guard).
+ */
+export function targetOnboardForCrowd(crowd: number, maxOnboard = MAX_ONBOARD): number {
+  const cap = Math.min(MAX_ONBOARD, Math.max(MIN_ONBOARD, Math.round(maxOnboard)));
+  return Math.min(cap, Math.max(MIN_ONBOARD, Math.round(20 + crowd * 19)));
+}
 
 export type JourneyPhase =
   | 'running' // between stations, prank buttons live
@@ -92,13 +102,14 @@ const clampInt = (v: number, lo: number, hi: number): number =>
   Math.min(hi, Math.max(lo, Math.round(v)));
 
 /**
- * Plan one station's passenger exchange.
+ * Plan one station's passenger exchange (rush-hour simulation).
  *
- * Counts are random 0..8 each way, weighted by station crowd level
- * (台北車站/西門/板橋 busy, 頂埔/昆陽 quiet), then clamped so the car
- * stays within 16..24 onboard. Boarding ids are drawn from the pool
- * excluding everyone onboard and anyone who alighted within the last
- * few stations, so consecutive stations rarely repeat a face.
+ * Exchange volume scales with station crowd (peak interchanges swap
+ * up to 14 each way), and the net flow steers the car toward the
+ * station's target onboard count: 36-40 at 台北車站/西門/板橋/
+ * 忠孝復興, ~20 at quiet termini, always within 18..maxOnboard.
+ * Boarding ids are drawn from the 150-person pool excluding everyone
+ * onboard and anyone who alighted within the last few stations.
  * `protectedId` (the wife) never alights.
  */
 export function planExchange(args: {
@@ -110,32 +121,50 @@ export function planExchange(args: {
   /** Stations ridden per onboard pool id; longer rides alight first. */
   rideStations?: Map<number, number>;
   protectedId?: number;
+  /** Density cap (URL ?max=); default MAX_ONBOARD (40). */
+  maxOnboard?: number;
   rng?: Rng;
 }): ExchangePlan {
   const rng = args.rng ?? Math.random;
   const station = BANNAN_STATIONS[args.stationIndex];
   const onboard = args.onboardIds.length;
+  const maxOnboard = Math.min(
+    MAX_ONBOARD,
+    Math.max(MIN_ONBOARD, Math.round(args.maxOnboard ?? MAX_ONBOARD)),
+  );
+  const target = targetOnboardForCrowd(station.crowd, maxOnboard);
 
-  // Busy stations exchange more people; quiet ones may exchange none.
+  // Busy stations exchange more people each way.
   const volume = () =>
-    clampInt(1.5 + station.crowd * 6 + rng() * 3.5 - 1, 0, MAX_EXCHANGE);
-  let alightCount = volume();
+    clampInt(1 + station.crowd * 8 + rng() * 4.5 - 1, 0, MAX_EXCHANGE);
+  let alightCount = Math.min(volume(), Math.max(0, onboard - 8));
   let boardCount = volume();
 
-  // Keep the car 16..24: boarding limited by free slots after alighting,
-  // alighting limited so boarding can refill to at least MIN_ONBOARD.
-  alightCount = Math.min(alightCount, onboard - 4, MAX_EXCHANGE);
-  const freeAfterAlight = MAX_ONBOARD - (onboard - alightCount);
-  boardCount = Math.min(boardCount, freeAfterAlight, MAX_EXCHANGE);
-  if (onboard - alightCount + boardCount < MIN_ONBOARD) {
-    boardCount = Math.min(
-      MAX_EXCHANGE,
-      freeAfterAlight,
-      MIN_ONBOARD - (onboard - alightCount),
-    );
+  // Steer toward the rush-hour target for this station.
+  let after = onboard - alightCount + boardCount;
+  if (after < target) {
+    // Filling up at a peak station: fewer people get off, more board.
+    let deficit = target - after;
+    const cutAlight = Math.min(Math.max(0, alightCount - 2), deficit);
+    alightCount -= cutAlight;
+    deficit -= cutAlight;
+    boardCount += Math.min(MAX_EXCHANGE - boardCount, deficit);
   }
-  if (onboard - alightCount + boardCount < MIN_ONBOARD) {
-    alightCount = Math.max(0, onboard + boardCount - MIN_ONBOARD);
+  after = onboard - alightCount + boardCount;
+  if (after > target + 2) {
+    const excess = after - (target + 2);
+    const cutBoard = Math.min(boardCount, excess);
+    boardCount -= cutBoard;
+    alightCount += Math.min(MAX_EXCHANGE - alightCount, excess - cutBoard);
+  }
+  // Hard bounds: 18..maxOnboard.
+  after = onboard - alightCount + boardCount;
+  if (after > maxOnboard) boardCount -= after - maxOnboard;
+  after = onboard - alightCount + boardCount;
+  if (after < MIN_ONBOARD) {
+    boardCount += Math.min(MAX_EXCHANGE - boardCount, MIN_ONBOARD - after);
+    after = onboard - alightCount + boardCount;
+    if (after < MIN_ONBOARD) alightCount = Math.max(0, onboard + boardCount - MIN_ONBOARD);
   }
   alightCount = clampInt(alightCount, 0, MAX_EXCHANGE);
   boardCount = clampInt(boardCount, 0, MAX_EXCHANGE);
@@ -159,6 +188,14 @@ export function planExchange(args: {
     if (!excluded.has(id)) boardCandidates.push(id);
   }
   const boardIds = shuffled(boardCandidates, rng).slice(0, boardCount);
+  // If the pool ran dry (small pool + cooldown), fewer alight so the
+  // car never drops below MIN_ONBOARD.
+  while (
+    alightIds.length > 0 &&
+    onboard - alightIds.length + boardIds.length < MIN_ONBOARD
+  ) {
+    alightIds.pop();
+  }
 
   return {
     stationIndex: args.stationIndex,

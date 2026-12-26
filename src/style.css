@@ -103,3 +103,25 @@ canvas { display: block; width: 100%; height: 100%; }
 .count-group { display: inline-flex; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; overflow: hidden; }
 .count-btn { border: none; background: transparent; color: #94a3b8; padding: 5px 9px; font-size: 12px; font-weight: 700; cursor: pointer; }
 .count-btn.active { background: #1d63b8; color: #fff; }
+
+.speech-bubble {
+  position: absolute;
+  transform: translate(-50%, -130%);
+  padding: 5px 12px;
+  border-radius: 14px;
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: speech-pop 2.1s ease-out forwards;
+  box-shadow: 0 2px 10px rgba(0,0,0,.35);
+}
+.speech-bubble.victim { background: rgba(255,243,214,.95); color: #8a3b00; }
+.speech-bubble.apology { background: rgba(224,242,255,.95); color: #144a6b; }
+@keyframes speech-pop {
+  0% { opacity: 0; transform: translate(-50%, -90%) scale(.8); }
+  12% { opacity: 1; transform: translate(-50%, -130%) scale(1.05); }
+  20% { transform: translate(-50%, -130%) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -165%); }
+}

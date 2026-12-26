@@ -597,6 +597,51 @@ export class PassengerRig {
     this.solveGripIk(strapAngle);
   }
 
+  /**
+   * Sheepish recovery (悻悻然): just got up from a fall — head bowed,
+   * shoulders slumped, free hand brushing dust off clothes while the
+   * other hand already grips the nearest handhold (grip IK overrides
+   * that arm). `progress` 0..1 fades the embarrassment out.
+   */
+  applySheepishAnimation(timeSec: number, progress: number, strapAngle = 0): void {
+    this.lastAnimTimeSec = timeSec;
+    this.lastSwayZ = 0;
+    this.lastStrapAngle = strapAngle;
+    const b = this.bones;
+    const fade = 1 - progress * 0.75;
+    const brush = Math.sin(timeSec * 11) * 0.55 * fade;
+    b.root.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
+    b.root.rotation.set(0, this.homeYaw, 0);
+    b.pelvis.rotation.set(0.08 * fade, 0, 0);
+    b.torso.rotation.set(0.22 * fade, Math.sin(timeSec * 5.5) * 0.06 * fade, 0);
+    b.neck.rotation.set(0.55 * fade, Math.sin(timeSec * 2.2) * 0.12 * fade, 0);
+    // Both arms brush at the torso; grip IK then plants one palm.
+    b.leftShoulder.rotation.set(-0.55 + brush, 0.25, -0.15);
+    b.leftElbow.rotation.set(-0.9 - Math.abs(brush) * 0.5, 0, 0);
+    b.rightShoulder.rotation.set(-0.55 - brush, -0.25, 0.15);
+    b.rightElbow.rotation.set(-0.9 - Math.abs(brush) * 0.5, 0, 0);
+    b.leftHip.rotation.set(-0.05, 0, -0.05);
+    b.leftKnee.rotation.set(0.1, 0, 0);
+    b.rightHip.rotation.set(0.05, 0, 0.05);
+    b.rightKnee.rotation.set(0.07, 0, 0);
+    b.root.updateMatrixWorld(true);
+    this.solveGripIk(strapAngle);
+  }
+
+  /** Sync visuals for the sheepish state. */
+  syncSheepish(
+    transforms: Record<RagdollPartKey, Transform>,
+    progress: number,
+  ): void {
+    this.araVisual?.updateSheepish(this.lastAnimTimeSec, progress, this.lastStrapAngle);
+    (Object.keys(this.partMeshes) as RagdollPartKey[]).forEach((key) => {
+      const meshGroup = this.partMeshes[key];
+      const xf = transforms[key];
+      meshGroup.position.set(xf.position.x, xf.position.y, xf.position.z);
+      meshGroup.quaternion.set(xf.rotation.x, xf.rotation.y, xf.rotation.z, xf.rotation.w);
+    });
+  }
+
   /** Move the home slot (boarding/alighting walk drives this). */
   setHome(pos: Vec3, yaw: number): void {
     this.homePos = { ...pos };

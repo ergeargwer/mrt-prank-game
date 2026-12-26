@@ -8,7 +8,7 @@ import {
 } from '../src/audio/SoundEngine';
 
 describe('procedural MRT sound', () => {
-  it('has no spoken announcement or complaint voices (user request)', () => {
+  it('has no station announcement or complaint voices, but collision voices exist', () => {
     const engine = new SoundEngine() as unknown as Record<string, unknown>;
     expect(engine.speak).toBeUndefined();
     expect(engine.complaints).toBeUndefined();

@@ -1,0 +1,49 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-79",
+    "seed": 5827,
+    "gender": 0,
+    "ageYears": 35,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.667,
+    "weight": 0.48,
+    "muscle": 0.35,
+    "skin": "young_asian_female",
+    "eyes": "brownlight",
+    "hair": "elvs_french_braid_variation",
+    "hairColor": "#2b1a10",
+    "hairTint": "#2b1a10",
+    "shoes": "slides",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "tropical_short_shirt",
+    "bottom": "resort_shorts",
+    "outfit": "none",
+    "garmentStyles": {
+      "tropical_short_shirt": {
+        "color": "#5a189a",
+        "pattern": "tropical",
+        "color2": "#7209b7"
+      },
+      "resort_shorts": {
+        "color": "#bc6c25",
+        "pattern": "solid"
+      }
+    },
+    "accessories": [
+      "sunglasses"
+    ]
+  }
+}

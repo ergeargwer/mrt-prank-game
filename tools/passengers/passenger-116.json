@@ -1,0 +1,45 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-116",
+    "seed": 6308,
+    "gender": 1,
+    "ageYears": 41,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.517,
+    "weight": 0.5,
+    "muscle": 0.35,
+    "skin": "middleage_asian_male",
+    "eyes": "darkbrown",
+    "hair": "none",
+    "hairColor": "#17120e",
+    "hairTint": "#17120e",
+    "shoes": "sneakers",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "camp_shirt",
+    "bottom": "resort_shorts",
+    "outfit": "none",
+    "garmentStyles": {
+      "camp_shirt": {
+        "color": "#c9ada7",
+        "pattern": "solid"
+      },
+      "resort_shorts": {
+        "color": "#6d6875",
+        "pattern": "solid"
+      }
+    }
+  }
+}

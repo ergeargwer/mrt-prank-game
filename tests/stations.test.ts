@@ -47,9 +47,9 @@ describe('bannan line stations', () => {
 });
 
 describe('exchange planning', () => {
-  it('counts random 0..8, onboard stays 16..24, no repeats, wife stays', () => {
+  it('rush hour: exchange up to 14, onboard stays 18..40, no repeats, wife stays', () => {
     const rng = mulberry32(20261226);
-    let onboard = [WIFE_POOL_ID, ...Array.from({ length: 19 }, (_, i) => i + 10)];
+    let onboard = [WIFE_POOL_ID, ...Array.from({ length: 27 }, (_, i) => i + 10)];
     let recent: number[][] = [];
     const alightCounts = new Set<number>();
     const boardCounts = new Set<number>();
@@ -93,7 +93,7 @@ describe('exchange planning', () => {
       for (let i = 0; i < 200; i++) {
         const plan = planExchange({
           stationIndex,
-          onboardIds: Array.from({ length: 20 }, (_, k) => k),
+          onboardIds: Array.from({ length: 28 }, (_, k) => k),
           poolSize: PASSENGER_POOL_SIZE,
           recentAlightedIds: [],
           rng,

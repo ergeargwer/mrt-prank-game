@@ -72,6 +72,38 @@ export function shouldScream(args: {
   return args.emergency || args.knocked >= 4;
 }
 
+/**
+ * Collision lines (2026-12-26 user request): a falling passenger bumps
+ * into someone — the striker apologizes, the victim scolds, in
+ * Taiwanese commuter style. Spoken via SpeechSynthesis zh-TW.
+ */
+export const APOLOGY_LINES = [
+  '對不起！',
+  '不好意思，不好意思！',
+  '抱歉抱歉，我不是故意的！',
+  '對不起，站不穩啦！',
+  '歹勢歹勢！',
+] as const;
+
+export const VICTIM_LINES = [
+  '你撞到我了啦！',
+  '要死了啦，站好一點！',
+  '小心一點啦！',
+  '欸，撞到人了啦！',
+  '抓好扶手啦！',
+  '哎喲，痛死了！',
+] as const;
+
+/** Pick one apology + one scolding line (rng injectable for tests). */
+export function pickCollisionLines(rng: () => number = Math.random): {
+  apology: string;
+  victim: string;
+} {
+  const pick = <T,>(arr: readonly T[]): T =>
+    arr[Math.min(arr.length - 1, Math.floor(rng() * arr.length))];
+  return { apology: pick(APOLOGY_LINES), victim: pick(VICTIM_LINES) };
+}
+
 /** Ambient rumble gain from speed (km/h); silent when stopped. */
 export function rumbleGainForSpeed(speedKmh: number): number {
   if (!Number.isFinite(speedKmh) || speedKmh <= 1) return 0;
@@ -87,6 +119,8 @@ export class SoundEngine {
   private settings: SoundSettings;
   private lastScreamAt = 0;
   private lastClickAt = 0;
+  private lastCollisionVoiceAt = 0;
+  private activeVoices = 0;
 
   // Ambient loop nodes (created on unlock).
   private rumbleGain: GainNode | null = null;
@@ -339,6 +373,56 @@ export class SoundEngine {
       lfo.start(t0);
       lfo.stop(t0 + dur + 0.05);
     }
+  }
+
+  /**
+   * Collision voices: striker apologizes, victim scolds (zh-TW TTS,
+   * pitch/rate varied per role). Throttled, at most 2 utterances at
+   * once so a mass fall does not turn into a shouting match. Returns
+   * the lines actually spoken (for subtitle bubbles), or null when
+   * throttled/muted/unavailable.
+   */
+  collisionVoices(): { apology: string; victim: string } | null {
+    if (this.settings.muted || typeof window === 'undefined') return null;
+    const synth = window.speechSynthesis;
+    if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return null;
+    const now = performance.now();
+    if (now - this.lastCollisionVoiceAt < 1100 || this.activeVoices >= 2) {
+      return null;
+    }
+    this.lastCollisionVoiceAt = now;
+    const lines = pickCollisionLines();
+    const speak = (text: string, pitch: number, rate: number, delayMs: number) => {
+      window.setTimeout(() => {
+        if (this.settings.muted || this.activeVoices >= 2) return;
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'zh-TW';
+        u.pitch = pitch;
+        u.rate = rate;
+        u.volume = Math.min(1, this.settings.volume + 0.15);
+        const zhVoice = synth
+          .getVoices()
+          .find((v) => v.lang.toLowerCase().startsWith('zh'));
+        if (zhVoice) u.voice = zhVoice;
+        this.activeVoices += 1;
+        const done = () => {
+          this.activeVoices = Math.max(0, this.activeVoices - 1);
+        };
+        u.onend = done;
+        u.onerror = done;
+        window.setTimeout(done, 4000); // safety if onend never fires
+        synth.speak(u);
+      }, delayMs);
+    };
+    // Victim reacts first (higher, faster), striker apologizes after.
+    speak(lines.victim, 1.25 + Math.random() * 0.35, 1.12 + Math.random() * 0.15, 0);
+    speak(lines.apology, 0.85 + Math.random() * 0.25, 1.0 + Math.random() * 0.12, 650);
+    return lines;
+  }
+
+  /** Test/headless hook: collision voice throttle state. */
+  collisionVoiceState(): { activeVoices: number } {
+    return { activeVoices: this.activeVoices };
   }
 
   // ---- Train / lever ------------------------------------------------

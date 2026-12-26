@@ -1,0 +1,44 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-59",
+    "seed": 5567,
+    "gender": 1,
+    "ageYears": 58,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.5,
+    "weight": 0.48,
+    "muscle": 0.3,
+    "skin": "middleage_asian_male",
+    "eyes": "brownlight",
+    "hair": "none",
+    "hairColor": "#8a8a8a",
+    "hairTint": "#8a8a8a",
+    "shoes": "sandals",
+    "carry": "none",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "clerical_shirt",
+    "bottom": "trousers",
+    "outfit": "none",
+    "garmentStyles": {
+      "clerical_shirt": {
+        "color": "#3b2f2f"
+      },
+      "trousers": {
+        "color": "#222222",
+        "pattern": "solid"
+      }
+    }
+  }
+}

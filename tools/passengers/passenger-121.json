@@ -1,0 +1,43 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-121",
+    "seed": 6373,
+    "gender": 0,
+    "ageYears": 21,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.607,
+    "weight": 0.33,
+    "muscle": 0.36,
+    "skin": "young_asian_female",
+    "eyes": "brown",
+    "hair": "bob02",
+    "hairColor": "#17120e",
+    "hairTint": "#17120e",
+    "shoes": "sneakers",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "oversized_tee",
+    "bottom": "fitted_mini_skirt",
+    "outfit": "none",
+    "garmentStyles": {
+      "oversized_tee": {
+        "color": "#ff70a6"
+      },
+      "fitted_mini_skirt": {
+        "color": "#22223b"
+      }
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-49",
+    "seed": 5437,
+    "gender": 0,
+    "ageYears": 15,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.689,
+    "weight": 0.3,
+    "muscle": 0.28,
+    "skin": "young_asian_female",
+    "eyes": "brown",
+    "hair": "toigo_blunt_bob_with_bangs",
+    "hairColor": "#241a12",
+    "hairTint": "#241a12",
+    "shoes": "sneakers",
+    "carry": "phone",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "school_shirt",
+    "bottom": "trousers",
+    "outfit": "none",
+    "garmentStyles": {
+      "school_shirt": {
+        "color": "#e3efe0",
+        "pattern": "solid",
+        "color2": "#264653"
+      },
+      "trousers": {
+        "color": "#343a40",
+        "pattern": "solid"
+      }
+    }
+  }
+}

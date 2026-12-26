@@ -7,10 +7,11 @@ export type PassengerState =
   | 'queued'
   | 'ragdoll'
   | 'recovering'
+  | 'sheepish' // got up after a fall: head bowed, brushing clothes, grabbing nearest handhold
   | 'walking'; // boarding / alighting during a station dwell
 
-/** Initial onboard density; exchanges keep the car within 16..24. */
-export type PassengerCountOption = 16 | 20 | 24;
+/** Initial onboard density; exchanges keep the car within 18..40 (rush hour). */
+export type PassengerCountOption = 20 | 28 | 36;
 
 export type GameActionType = 'accelerate' | 'decelerate' | 'emergency';
 

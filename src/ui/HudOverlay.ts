@@ -87,6 +87,8 @@ export class HudOverlay {
   private readonly nextPillEl: HTMLElement;
   private readonly toastEl: HTMLElement;
   private toastTimer = 0;
+  /** Collision-line subtitle bubbles on/off (💬 toggle). */
+  subtitlesEnabled = true;
 
   // dev-only (?dev=1)
   private readonly devEl: HTMLElement | null;
@@ -173,7 +175,21 @@ export class HudOverlay {
         }
         sound.onVolumeChange(v);
       });
-      box.append(btn, slider);
+      const subBtn = document.createElement('button');
+      subBtn.className = 'mini-sound';
+      subBtn.type = 'button';
+      subBtn.title = '碰撞台詞字幕開關';
+      subBtn.setAttribute('aria-label', '碰撞台詞字幕開關');
+      const renderSub = () => {
+        subBtn.textContent = this.subtitlesEnabled ? '💬' : '🚫';
+        subBtn.setAttribute('aria-pressed', String(this.subtitlesEnabled));
+      };
+      renderSub();
+      subBtn.addEventListener('click', () => {
+        this.subtitlesEnabled = !this.subtitlesEnabled;
+        renderSub();
+      });
+      box.append(btn, slider, subBtn);
       this.root.appendChild(box);
     }
 
@@ -203,9 +219,9 @@ export class HudOverlay {
         <span id="dev-station"></span>
         <button class="pill-btn" id="btn-switch-engine" type="button">引擎: Rapier ⇄</button>
         <span class="count-group" role="group" aria-label="起始乘客人數">
-          <button class="count-btn" data-count="16" type="button">16</button>
-          <button class="count-btn active" data-count="20" type="button">20</button>
-          <button class="count-btn" data-count="24" type="button">24</button>
+          <button class="count-btn" data-count="20" type="button">20</button>
+          <button class="count-btn active" data-count="28" type="button">28</button>
+          <button class="count-btn" data-count="36" type="button">36</button>
         </span>
         <span>FPS <b id="hud-fps">60</b></span>`;
       this.root.appendChild(dev);
@@ -353,6 +369,18 @@ export class HudOverlay {
     el.style.top = `${screenY}px`;
     this.floatingLayer.appendChild(el);
     window.setTimeout(() => el.remove(), 950);
+  }
+
+  /** Speech bubble at a screen position (collision apology/scolding). */
+  spawnSpeechBubble(screenX: number, screenY: number, text: string, kind: 'apology' | 'victim'): void {
+    if (!this.subtitlesEnabled) return;
+    const el = document.createElement('div');
+    el.className = `speech-bubble ${kind}`;
+    el.textContent = text;
+    el.style.left = `${screenX}px`;
+    el.style.top = `${screenY}px`;
+    this.floatingLayer.appendChild(el);
+    window.setTimeout(() => el.remove(), 2100);
   }
 
   update(

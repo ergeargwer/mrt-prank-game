@@ -1,0 +1,46 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-64",
+    "seed": 5632,
+    "gender": 1,
+    "ageYears": 68,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.465,
+    "weight": 0.46,
+    "muscle": 0.22,
+    "skin": "old_asian_male",
+    "eyes": "darkbrown",
+    "hair": "none",
+    "hairColor": "#cfcfcf",
+    "hairTint": "#cfcfcf",
+    "shoes": "loafers",
+    "carry": "none",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "uniform_camp_shirt",
+    "bottom": "trousers",
+    "outfit": "none",
+    "garmentStyles": {
+      "uniform_camp_shirt": {
+        "color": "#7209b7",
+        "pattern": "solid"
+      },
+      "trousers": {
+        "color": "#212529",
+        "pattern": "solid"
+      }
+    },
+    "hat": "fedora_cocked"
+  }
+}

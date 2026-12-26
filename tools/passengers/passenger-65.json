@@ -1,0 +1,49 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-65",
+    "seed": 5645,
+    "gender": 1,
+    "ageYears": 31,
+    "asian": 0,
+    "african": 0,
+    "caucasian": 1,
+    "height": 0.492,
+    "weight": 0.44,
+    "muscle": 0.35,
+    "skin": "young_caucasian_male",
+    "eyes": "brown",
+    "hair": "box_braids",
+    "hairColor": "#06d6a0",
+    "hairTint": "#06d6a0",
+    "shoes": "sneakers",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "tropical_short_shirt",
+    "bottom": "cargo_shorts",
+    "outfit": "none",
+    "garmentStyles": {
+      "tropical_short_shirt": {
+        "color": "#4cc9f0",
+        "pattern": "resort_geo",
+        "color2": "#f4a261"
+      },
+      "cargo_shorts": {
+        "color": "#80b918",
+        "pattern": "solid"
+      }
+    },
+    "accessories": [
+      "camera"
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-97",
+    "seed": 6061,
+    "gender": 1,
+    "ageYears": 39,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.533,
+    "weight": 0.58,
+    "muscle": 0.42,
+    "skin": "young_asian_male",
+    "eyes": "brown",
+    "hair": "short04",
+    "hairColor": "#0f0f12",
+    "hairTint": "#0f0f12",
+    "shoes": "sneakers",
+    "carry": "none",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "scrub_top",
+    "bottom": "uniform_trousers",
+    "outfit": "none",
+    "garmentStyles": {
+      "scrub_top": {
+        "color": "#4361ee"
+      },
+      "uniform_trousers": {
+        "color": "#264653"
+      }
+    }
+  }
+}

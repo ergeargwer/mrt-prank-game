@@ -29,10 +29,14 @@ async function bootstrap() {
   if (!appEl) throw new Error('Missing #app element');
 
   const initialEngine = parseEngineFromUrl();
-  const initialCount: PassengerCountOption = 20;
+  const initialCount: PassengerCountOption = 28; // 板橋尖峰起步
 
   const urlParams = new URLSearchParams(window.location.search);
   const lowFx = urlParams.has('lowfx');
+  // Density cap for weaker devices: ?max=24..40 (default 40 rush hour).
+  const maxParam = Number(urlParams.get('max'));
+  const MAX_ONBOARD_CAP =
+    Number.isFinite(maxParam) && maxParam >= 18 ? Math.min(40, Math.round(maxParam)) : 40;
   const TIME_SCALE = Math.min(60, Math.max(1, Number(urlParams.get('ts')) || 1));
   const renderer = new THREE.WebGLRenderer({ antialias: !lowFx, powerPreference: 'high-performance' });
   renderer.setPixelRatio(lowFx ? 1 : Math.min(window.devicePixelRatio, 2));
@@ -119,8 +123,9 @@ async function bootstrap() {
       recentAlightedIds: recentAlighted.flat(),
       rideStations: passengerManager.getRideStations(),
       protectedId: WIFE_POOL_ID,
+      maxOnboard: MAX_ONBOARD_CAP,
     });
-    // Prefetch boarding models during the run (never load all 48).
+    // Prefetch boarding models during the run (never load all 150).
     for (const id of pendingPlan.boardIds) {
       const spec = araPassengerForIndex(id);
       if (spec) preloadAraModel(spec.modelFile);
@@ -423,6 +428,10 @@ async function bootstrap() {
   let lastTime = performance.now();
   let fpsSmoothed = 60;
   let stepMsSmoothed = 0;
+  // Perf guard for rush-hour density (39 people ~485k tris): if FPS
+  // stays low, step the pixel ratio down (2 -> 1.5 -> 1).
+  let pixelRatioStep = 0;
+  let lowFpsFrames = 0;
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
@@ -433,6 +442,17 @@ async function bootstrap() {
 
     const instFps = 1 / Math.max(rawDt, 0.001);
     fpsSmoothed = fpsSmoothed * 0.9 + instFps * 0.1;
+    if (!lowFx && TIME_SCALE === 1 && fpsSmoothed < 28) {
+      lowFpsFrames += 1;
+      if (lowFpsFrames > 180 && pixelRatioStep < 2) {
+        pixelRatioStep += 1;
+        lowFpsFrames = 0;
+        renderer.setPixelRatio([Math.min(window.devicePixelRatio, 2), 1.5, 1][pixelRatioStep]);
+        onResize();
+      }
+    } else {
+      lowFpsFrames = 0;
+    }
 
     // ?ts=N time acceleration (headless verification on slow GPUs):
     // run N fixed substeps per rendered frame.
@@ -445,7 +465,23 @@ async function bootstrap() {
         const stepMs = physicsWorld.step(dt);
         stepMsSmoothed = stepMsSmoothed * 0.85 + stepMs * 0.15;
 
-        const { scoreEvents, chainKnockdowns } = passengerManager.updatePostStep(dt);
+        const { scoreEvents, chainKnockdowns, collisionEvents } =
+          passengerManager.updatePostStep(dt);
+
+        // Falling passenger bumped someone: apology + scolding voices
+        // with subtitle bubbles (throttled inside SoundEngine).
+        if (collisionEvents.length > 0) {
+          const lines = sound.collisionVoices();
+          if (lines) {
+            const ev = collisionEvents[0];
+            const screen = projectToScreen(ev.worldPos);
+            hud.spawnSpeechBubble(screen.x, screen.y, lines.victim, 'victim');
+            window.setTimeout(
+              () => hud.spawnSpeechBubble(screen.x - 46, screen.y + 34, lines.apology, 'apology'),
+              650,
+            );
+          }
+        }
 
         let maxChainSeen = 0;
         for (const ev of scoreEvents) {

@@ -1,0 +1,47 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-53",
+    "seed": 5489,
+    "gender": 0,
+    "ageYears": 21,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.668,
+    "weight": 0.42,
+    "muscle": 0.65,
+    "skin": "young_asian_female",
+    "eyes": "brown",
+    "hair": "ponytail01",
+    "hairColor": "#3a2317",
+    "hairTint": "#3a2317",
+    "shoes": "sneakers",
+    "carry": "phone",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "football_shirt",
+    "bottom": "cargo_shorts",
+    "outfit": "none",
+    "garmentStyles": {
+      "football_shirt": {
+        "color": "#264653",
+        "pattern": "jersey",
+        "color2": "#f1faee",
+        "number": 3
+      },
+      "cargo_shorts": {
+        "color": "#343a40",
+        "pattern": "solid"
+      }
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-124",
+    "seed": 6412,
+    "gender": 0,
+    "ageYears": 23,
+    "asian": 0,
+    "african": 1,
+    "caucasian": 0,
+    "height": 0.537,
+    "weight": 0.5,
+    "muscle": 0.75,
+    "skin": "young_african_female",
+    "eyes": "green",
+    "hair": "ponytail01",
+    "hairColor": "#0f0f12",
+    "hairTint": "#0f0f12",
+    "shoes": "sneakers",
+    "carry": "phone",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "football_shirt",
+    "bottom": "cargo_shorts",
+    "outfit": "none",
+    "garmentStyles": {
+      "football_shirt": {
+        "color": "#4cc9f0",
+        "pattern": "jersey",
+        "color2": "#f1faee",
+        "number": 9
+      },
+      "cargo_shorts": {
+        "color": "#7d8597",
+        "pattern": "solid"
+      }
+    }
+  }
+}

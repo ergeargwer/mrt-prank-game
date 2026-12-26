@@ -71,7 +71,7 @@ function shoulderEstimate(
 ): { shoulders: Vec3[]; reach: number } {
   const offset = isAra ? 0.2 : 0.21;
   const shoulderY = isAra ? 1.34 : 1.03;
-  const reach = isAra ? 0.505 : 0.71;
+  const reach = isAra ? 0.53 : 0.71;
   const cos = Math.cos(slot.yaw);
   const sin = Math.sin(slot.yaw);
   // Local -x is the rig's left shoulder, +x the right.
@@ -101,7 +101,7 @@ function candidatesFor(slot: GripSlotInput, isAra: boolean): GripCandidate[] {
   for (const rz of STRAP_RAIL_ZS) {
     for (const sx of STRAP_XS) {
       const point = { x: sx, y: STRAP_GRIP_Y, z: rz };
-      if (horiz(sx, rz) > 0.62 || !reachable(point)) continue;
+      if (horiz(sx, rz) > 0.7 || !reachable(point)) continue;
       out.push({
         assignment: {
           kind: 'strap',
@@ -115,7 +115,7 @@ function candidatesFor(slot: GripSlotInput, isAra: boolean): GripCandidate[] {
     }
   }
   for (const [px, pz] of POLE_COORDS) {
-    if (horiz(px, pz) > 0.68) continue;
+    if (horiz(px, pz) > 0.75) continue;
     // Capacity 2 via two grip heights; the assignment height is chosen
     // when the candidate is taken (see assignGrips).
     const point = { x: px, y: POLE_GRIP_YS[0], z: pz };

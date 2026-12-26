@@ -6,6 +6,7 @@ import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.j
 import type { RagdollPartKey, Transform, Vec3 } from '../types';
 import { strapGripPointAtAngle, type GripAssignment } from './GripPoints';
 import { solveArmIk } from './armIk';
+import { POOL3_META } from './pool3Meta';
 
 /**
  * Ara passengers: Ara 3D Gen models (MakeHuman CC0), optimized with
@@ -37,7 +38,7 @@ export const ARA_BONE_MAP: Record<RagdollPartKey, string> = {
 };
 
 export interface AraPassengerSpec {
-  /** Pool id (0..47); also the seated/phone variant seed. */
+  /** Pool id (0..149); also the seated/phone variant seed. */
   index: number;
   /** File under public/models/. */
   modelFile: string;
@@ -54,12 +55,13 @@ export interface AraPassengerSpec {
 export const WIFE_POOL_ID = 6;
 
 /**
- * Passenger pool: 48 Ara passengers (wife + 47 generated commuters,
- * mass-produced with tools/passengers/*.json, meshopt ~300 KB each).
- * Only 16-24 ride at once; each station exchanges a random subset so
- * faces change per station. Models load on demand (boarding ids are
- * prefetched during the preceding run), never all 48 up front.
- * Capsule bodies remain only as the load-failure fallback.
+ * Passenger pool: 150 Ara passengers (wife + 149 generated commuters
+ * of all kinds, mass-produced with tools/passengers/*.json, meshopt
+ * ~300 KB each, ~46 MB total on disk). 18-40 ride at once (rush
+ * hour); each station exchanges a random subset so faces change per
+ * station. Models load on demand (boarding ids are prefetched during
+ * the preceding run), never all 150 up front. Capsule bodies remain
+ * only as the load-failure fallback.
  */
 // [massKg, ageYears, canSit] per pool id; ages/labels per MANIFEST.md.
 const POOL_META: Record<number, [number, number, boolean]> = {
@@ -102,6 +104,14 @@ export const ARA_PASSENGERS: AraPassengerSpec[] = [
   { index: 6, modelFile: 'wife.glb', massKg: 62, label: 'wife', ageYears: 50, canSit: true, gripSide: 'Right' as const },
   { index: 9, modelFile: 'passenger-a.glb', massKg: 55, label: 'office female', ageYears: 32, canSit: true },
   { index: 11, modelFile: 'passenger-c.glb', massKg: 58, label: 'elder female', ageYears: 68, canSit: true },
+  ...POOL3_META.map(([index, massKg, ageYears, canSit, label]) => ({
+    index,
+    modelFile: `passenger-${index}.glb`,
+    massKg,
+    label,
+    ageYears,
+    canSit,
+  })),
 ].sort((a, b) => a.index - b.index);
 
 export const PASSENGER_POOL_SIZE = ARA_PASSENGERS.length;
@@ -326,6 +336,52 @@ export class AraVisual {
     // Grip IK after Idle so the palm stays planted on the ring/pole;
     // captured into the standing pose, so recovery blends back to the
     // gripping arm and ragdoll (which skips IK) visibly releases it.
+    this.solveGripIk(strapAngle);
+    this.captureStandingPose();
+  }
+
+  /**
+   * Sheepish recovery (悻悻然): head bowed, spine slumped, arms
+   * brushing clothes; grip IK afterwards plants one palm on the
+   * nearest handhold they grabbed. Fades with `progress` 0..1.
+   */
+  updateSheepish(timeSec: number, progress: number, strapAngle = 0): void {
+    if (!this.ready) return;
+    this.ragdollActive = false;
+    this.recoverFrom = null;
+    const fade = 1 - progress * 0.75;
+    this.group.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
+    this.group.rotation.set(0, this.homeYaw, 0);
+    if (this.mixer) {
+      const dt =
+        this.lastIdleTime === null
+          ? 0
+          : THREE.MathUtils.clamp(timeSec - this.lastIdleTime, 0, 0.1);
+      this.mixer.update(dt);
+    }
+    this.lastIdleTime = timeSec;
+    for (const name of [
+      'Spine1', 'Head',
+      'LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm',
+    ]) {
+      const bone = this.bones.get(name);
+      const base = this.basePose.get(name);
+      if (bone && base) bone.quaternion.copy(base);
+    }
+    this.group.updateMatrixWorld(true);
+    const yaw = this.homeYaw;
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const up = new THREE.Vector3(0, 1, 0);
+    const brush = Math.sin(timeSec * 11) * 0.5 * fade;
+    this.rotateBoneWorld('Spine1', right, 0.24 * fade);
+    this.rotateBoneWorld('Head', right, 0.55 * fade);
+    this.rotateBoneWorld('Head', up, Math.sin(timeSec * 2.2) * 0.14 * fade);
+    // Brushing dust off the torso, alternating arms (grip IK overrides
+    // the gripping arm onto its handhold).
+    this.rotateBoneWorld('LeftArm', right, -0.55 + brush);
+    this.rotateBoneWorld('LeftForeArm', right, -0.85 - Math.abs(brush) * 0.45);
+    this.rotateBoneWorld('RightArm', right, -0.55 - brush);
+    this.rotateBoneWorld('RightForeArm', right, -0.85 - Math.abs(brush) * 0.45);
     this.solveGripIk(strapAngle);
     this.captureStandingPose();
   }

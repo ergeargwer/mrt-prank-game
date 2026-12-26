@@ -1,0 +1,44 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-70",
+    "seed": 5710,
+    "gender": 0,
+    "ageYears": 36,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.588,
+    "weight": 0.5,
+    "muscle": 0.42,
+    "skin": "young_asian_female",
+    "eyes": "blackbrown",
+    "hair": "braid01",
+    "hairColor": "#5c3317",
+    "hairTint": "#5c3317",
+    "shoes": "shoes03",
+    "carry": "phone",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "sheriff_shirt",
+    "bottom": "sheriff_trousers",
+    "outfit": "none",
+    "garmentStyles": {
+      "sheriff_shirt": {
+        "color": "#334155"
+      },
+      "sheriff_trousers": {
+        "color": "#111827"
+      }
+    },
+    "hat": "baseball_cap"
+  }
+}

@@ -1,0 +1,1022 @@
+[
+  {
+    "index": 48,
+    "label": "上班族女1",
+    "ageYears": 24,
+    "massKg": 52,
+    "canSit": true,
+    "tris": 10272,
+    "kb": 400,
+    "prims": 3
+  },
+  {
+    "index": 49,
+    "label": "高中女生",
+    "ageYears": 15,
+    "massKg": 45,
+    "canSit": true,
+    "tris": 9386,
+    "kb": 304,
+    "prims": 3
+  },
+  {
+    "index": 50,
+    "label": "年長女",
+    "ageYears": 66,
+    "massKg": 47,
+    "canSit": true,
+    "tris": 9811,
+    "kb": 327,
+    "prims": 3
+  },
+  {
+    "index": 51,
+    "label": "觀光客女",
+    "ageYears": 26,
+    "massKg": 54,
+    "canSit": false,
+    "tris": 10103,
+    "kb": 347,
+    "prims": 3
+  },
+  {
+    "index": 52,
+    "label": "外送員男",
+    "ageYears": 24,
+    "massKg": 63,
+    "canSit": false,
+    "tris": 9395,
+    "kb": 270,
+    "prims": 3
+  },
+  {
+    "index": 53,
+    "label": "運動女",
+    "ageYears": 21,
+    "massKg": 58,
+    "canSit": true,
+    "tris": 9261,
+    "kb": 310,
+    "prims": 3
+  },
+  {
+    "index": 54,
+    "label": "年輕媽媽",
+    "ageYears": 31,
+    "massKg": 55,
+    "canSit": true,
+    "tris": 10231,
+    "kb": 332,
+    "prims": 3
+  },
+  {
+    "index": 55,
+    "label": "孕婦造型女",
+    "ageYears": 29,
+    "massKg": 63,
+    "canSit": true,
+    "tris": 10085,
+    "kb": 327,
+    "prims": 3
+  },
+  {
+    "index": 56,
+    "label": "保全男",
+    "ageYears": 44,
+    "massKg": 63,
+    "canSit": true,
+    "tris": 10279,
+    "kb": 361,
+    "prims": 3
+  },
+  {
+    "index": 57,
+    "label": "勞工技師男",
+    "ageYears": 38,
+    "massKg": 64,
+    "canSit": true,
+    "tris": 9544,
+    "kb": 235,
+    "prims": 2
+  },
+  {
+    "index": 58,
+    "label": "藝術家女",
+    "ageYears": 26,
+    "massKg": 55,
+    "canSit": false,
+    "tris": 10230,
+    "kb": 378,
+    "prims": 3
+  },
+  {
+    "index": 59,
+    "label": "僧侶近似男",
+    "ageYears": 58,
+    "massKg": 63,
+    "canSit": true,
+    "tris": 9595,
+    "kb": 216,
+    "prims": 2
+  },
+  {
+    "index": 60,
+    "label": "cosplay風男・粉色西裝",
+    "ageYears": 27,
+    "massKg": 67,
+    "canSit": true,
+    "tris": 9998,
+    "kb": 272,
+    "prims": 2
+  },
+  {
+    "index": 61,
+    "label": "休閒女",
+    "ageYears": 28,
+    "massKg": 53,
+    "canSit": true,
+    "tris": 9691,
+    "kb": 301,
+    "prims": 3
+  },
+  {
+    "index": 62,
+    "label": "上班族女2",
+    "ageYears": 27,
+    "massKg": 62,
+    "canSit": true,
+    "tris": 9195,
+    "kb": 297,
+    "prims": 3
+  },
+  {
+    "index": 63,
+    "label": "高中男生",
+    "ageYears": 16,
+    "massKg": 54,
+    "canSit": false,
+    "tris": 9598,
+    "kb": 281,
+    "prims": 3
+  },
+  {
+    "index": 64,
+    "label": "年長男",
+    "ageYears": 68,
+    "massKg": 56,
+    "canSit": true,
+    "tris": 9830,
+    "kb": 231,
+    "prims": 2
+  },
+  {
+    "index": 65,
+    "label": "觀光客男",
+    "ageYears": 31,
+    "massKg": 67,
+    "canSit": false,
+    "tris": 10267,
+    "kb": 313,
+    "prims": 2
+  },
+  {
+    "index": 66,
+    "label": "外送員男",
+    "ageYears": 32,
+    "massKg": 66,
+    "canSit": false,
+    "tris": 9156,
+    "kb": 311,
+    "prims": 3
+  },
+  {
+    "index": 67,
+    "label": "運動男",
+    "ageYears": 24,
+    "massKg": 70,
+    "canSit": false,
+    "tris": 9564,
+    "kb": 240,
+    "prims": 2
+  },
+  {
+    "index": 68,
+    "label": "年輕爸爸",
+    "ageYears": 34,
+    "massKg": 65,
+    "canSit": false,
+    "tris": 9377,
+    "kb": 231,
+    "prims": 2
+  },
+  {
+    "index": 69,
+    "label": "孕婦造型女",
+    "ageYears": 33,
+    "massKg": 67,
+    "canSit": true,
+    "tris": 10022,
+    "kb": 304,
+    "prims": 3
+  },
+  {
+    "index": 70,
+    "label": "保全女",
+    "ageYears": 36,
+    "massKg": 59,
+    "canSit": true,
+    "tris": 9158,
+    "kb": 296,
+    "prims": 3
+  },
+  {
+    "index": 71,
+    "label": "勞工技師男",
+    "ageYears": 47,
+    "massKg": 67,
+    "canSit": true,
+    "tris": 9123,
+    "kb": 358,
+    "prims": 3
+  },
+  {
+    "index": 72,
+    "label": "藝術家男",
+    "ageYears": 31,
+    "massKg": 65,
+    "canSit": true,
+    "tris": 9935,
+    "kb": 249,
+    "prims": 2
+  },
+  {
+    "index": 73,
+    "label": "神職近似男",
+    "ageYears": 64,
+    "massKg": 62,
+    "canSit": true,
+    "tris": 9810,
+    "kb": 434,
+    "prims": 3
+  },
+  {
+    "index": 74,
+    "label": "cosplay風女・科技風",
+    "ageYears": 24,
+    "massKg": 60,
+    "canSit": false,
+    "tris": 9462,
+    "kb": 238,
+    "prims": 2
+  },
+  {
+    "index": 75,
+    "label": "休閒男",
+    "ageYears": 34,
+    "massKg": 63,
+    "canSit": true,
+    "tris": 9245,
+    "kb": 218,
+    "prims": 2
+  },
+  {
+    "index": 76,
+    "label": "上班族女3",
+    "ageYears": 31,
+    "massKg": 60,
+    "canSit": true,
+    "tris": 10169,
+    "kb": 379,
+    "prims": 3
+  },
+  {
+    "index": 77,
+    "label": "高中女生",
+    "ageYears": 17,
+    "massKg": 51,
+    "canSit": false,
+    "tris": 9642,
+    "kb": 294,
+    "prims": 3
+  },
+  {
+    "index": 78,
+    "label": "年長女",
+    "ageYears": 70,
+    "massKg": 53,
+    "canSit": true,
+    "tris": 10077,
+    "kb": 293,
+    "prims": 3
+  },
+  {
+    "index": 79,
+    "label": "觀光客女",
+    "ageYears": 35,
+    "massKg": 65,
+    "canSit": false,
+    "tris": 9321,
+    "kb": 396,
+    "prims": 3
+  },
+  {
+    "index": 80,
+    "label": "外送員女",
+    "ageYears": 28,
+    "massKg": 62,
+    "canSit": false,
+    "tris": 9579,
+    "kb": 317,
+    "prims": 3
+  },
+  {
+    "index": 81,
+    "label": "運動女",
+    "ageYears": 27,
+    "massKg": 67,
+    "canSit": true,
+    "tris": 9492,
+    "kb": 313,
+    "prims": 3
+  },
+  {
+    "index": 82,
+    "label": "年輕媽媽",
+    "ageYears": 36,
+    "massKg": 60,
+    "canSit": true,
+    "tris": 9358,
+    "kb": 316,
+    "prims": 3
+  },
+  {
+    "index": 83,
+    "label": "孕婦造型女",
+    "ageYears": 37,
+    "massKg": 70,
+    "canSit": true,
+    "tris": 9867,
+    "kb": 307,
+    "prims": 3
+  },
+  {
+    "index": 84,
+    "label": "醫護女",
+    "ageYears": 30,
+    "massKg": 61,
+    "canSit": true,
+    "tris": 9209,
+    "kb": 283,
+    "prims": 3
+  },
+  {
+    "index": 85,
+    "label": "女技師",
+    "ageYears": 41,
+    "massKg": 63,
+    "canSit": false,
+    "tris": 9314,
+    "kb": 293,
+    "prims": 3
+  },
+  {
+    "index": 86,
+    "label": "藝術家女",
+    "ageYears": 38,
+    "massKg": 60,
+    "canSit": false,
+    "tris": 10000,
+    "kb": 352,
+    "prims": 3
+  },
+  {
+    "index": 87,
+    "label": "修女近似女",
+    "ageYears": 61,
+    "massKg": 54,
+    "canSit": false,
+    "tris": 9785,
+    "kb": 307,
+    "prims": 3
+  },
+  {
+    "index": 88,
+    "label": "cosplay風女・晚禮服",
+    "ageYears": 29,
+    "massKg": 61,
+    "canSit": false,
+    "tris": 9544,
+    "kb": 280,
+    "prims": 3
+  },
+  {
+    "index": 89,
+    "label": "休閒女",
+    "ageYears": 44,
+    "massKg": 59,
+    "canSit": false,
+    "tris": 9353,
+    "kb": 287,
+    "prims": 3
+  },
+  {
+    "index": 90,
+    "label": "上班族女4",
+    "ageYears": 35,
+    "massKg": 58,
+    "canSit": false,
+    "tris": 10214,
+    "kb": 291,
+    "prims": 3
+  },
+  {
+    "index": 91,
+    "label": "高中男生",
+    "ageYears": 18,
+    "massKg": 58,
+    "canSit": false,
+    "tris": 9492,
+    "kb": 242,
+    "prims": 2
+  },
+  {
+    "index": 92,
+    "label": "年長男",
+    "ageYears": 72,
+    "massKg": 62,
+    "canSit": true,
+    "tris": 10282,
+    "kb": 374,
+    "prims": 3
+  },
+  {
+    "index": 93,
+    "label": "觀光客男",
+    "ageYears": 42,
+    "massKg": 67,
+    "canSit": false,
+    "tris": 9796,
+    "kb": 307,
+    "prims": 2
+  },
+  {
+    "index": 94,
+    "label": "外送員男",
+    "ageYears": 45,
+    "massKg": 72,
+    "canSit": false,
+    "tris": 9423,
+    "kb": 230,
+    "prims": 2
+  },
+  {
+    "index": 95,
+    "label": "運動男",
+    "ageYears": 30,
+    "massKg": 80,
+    "canSit": false,
+    "tris": 9945,
+    "kb": 247,
+    "prims": 2
+  },
+  {
+    "index": 96,
+    "label": "年輕爸爸",
+    "ageYears": 39,
+    "massKg": 70,
+    "canSit": true,
+    "tris": 9234,
+    "kb": 214,
+    "prims": 2
+  },
+  {
+    "index": 97,
+    "label": "醫護男",
+    "ageYears": 39,
+    "massKg": 69,
+    "canSit": true,
+    "tris": 10261,
+    "kb": 315,
+    "prims": 3
+  },
+  {
+    "index": 98,
+    "label": "勞工技師男",
+    "ageYears": 55,
+    "massKg": 73,
+    "canSit": true,
+    "tris": 9562,
+    "kb": 242,
+    "prims": 2
+  },
+  {
+    "index": 99,
+    "label": "藝術家男",
+    "ageYears": 45,
+    "massKg": 70,
+    "canSit": true,
+    "tris": 9627,
+    "kb": 242,
+    "prims": 2
+  },
+  {
+    "index": 100,
+    "label": "cosplay風女・彩色造型",
+    "ageYears": 23,
+    "massKg": 59,
+    "canSit": false,
+    "tris": 9850,
+    "kb": 370,
+    "prims": 3
+  },
+  {
+    "index": 101,
+    "label": "休閒男",
+    "ageYears": 51,
+    "massKg": 69,
+    "canSit": true,
+    "tris": 10001,
+    "kb": 330,
+    "prims": 3
+  },
+  {
+    "index": 102,
+    "label": "上班族女5",
+    "ageYears": 38,
+    "massKg": 56,
+    "canSit": true,
+    "tris": 9471,
+    "kb": 410,
+    "prims": 3
+  },
+  {
+    "index": 103,
+    "label": "高中女生",
+    "ageYears": 19,
+    "massKg": 54,
+    "canSit": true,
+    "tris": 9394,
+    "kb": 361,
+    "prims": 3
+  },
+  {
+    "index": 104,
+    "label": "年長女",
+    "ageYears": 75,
+    "massKg": 51,
+    "canSit": true,
+    "tris": 10264,
+    "kb": 300,
+    "prims": 3
+  },
+  {
+    "index": 105,
+    "label": "觀光客女",
+    "ageYears": 29,
+    "massKg": 65,
+    "canSit": false,
+    "tris": 9779,
+    "kb": 446,
+    "prims": 3
+  },
+  {
+    "index": 106,
+    "label": "運動女",
+    "ageYears": 33,
+    "massKg": 60,
+    "canSit": true,
+    "tris": 9471,
+    "kb": 317,
+    "prims": 3
+  },
+  {
+    "index": 107,
+    "label": "年輕媽媽",
+    "ageYears": 33,
+    "massKg": 55,
+    "canSit": true,
+    "tris": 9356,
+    "kb": 326,
+    "prims": 3
+  },
+  {
+    "index": 108,
+    "label": "空服員女",
+    "ageYears": 27,
+    "massKg": 65,
+    "canSit": false,
+    "tris": 9304,
+    "kb": 272,
+    "prims": 3
+  },
+  {
+    "index": 109,
+    "label": "勞工技師男",
+    "ageYears": 29,
+    "massKg": 70,
+    "canSit": true,
+    "tris": 10215,
+    "kb": 224,
+    "prims": 2
+  },
+  {
+    "index": 110,
+    "label": "休閒女",
+    "ageYears": 60,
+    "massKg": 59,
+    "canSit": true,
+    "tris": 9499,
+    "kb": 328,
+    "prims": 3
+  },
+  {
+    "index": 111,
+    "label": "上班族女6",
+    "ageYears": 42,
+    "massKg": 67,
+    "canSit": false,
+    "tris": 10242,
+    "kb": 289,
+    "prims": 3
+  },
+  {
+    "index": 112,
+    "label": "高中男生",
+    "ageYears": 20,
+    "massKg": 62,
+    "canSit": false,
+    "tris": 9472,
+    "kb": 239,
+    "prims": 2
+  },
+  {
+    "index": 113,
+    "label": "年長男",
+    "ageYears": 78,
+    "massKg": 55,
+    "canSit": true,
+    "tris": 9323,
+    "kb": 376,
+    "prims": 3
+  },
+  {
+    "index": 114,
+    "label": "觀光客男",
+    "ageYears": 48,
+    "massKg": 62,
+    "canSit": false,
+    "tris": 9768,
+    "kb": 370,
+    "prims": 3
+  },
+  {
+    "index": 115,
+    "label": "運動男",
+    "ageYears": 36,
+    "massKg": 72,
+    "canSit": false,
+    "tris": 9422,
+    "kb": 238,
+    "prims": 2
+  },
+  {
+    "index": 116,
+    "label": "年輕爸爸",
+    "ageYears": 41,
+    "massKg": 65,
+    "canSit": false,
+    "tris": 9380,
+    "kb": 220,
+    "prims": 2
+  },
+  {
+    "index": 117,
+    "label": "空服員女",
+    "ageYears": 32,
+    "massKg": 63,
+    "canSit": false,
+    "tris": 9273,
+    "kb": 286,
+    "prims": 3
+  },
+  {
+    "index": 118,
+    "label": "女技師",
+    "ageYears": 52,
+    "massKg": 59,
+    "canSit": false,
+    "tris": 9287,
+    "kb": 309,
+    "prims": 3
+  },
+  {
+    "index": 119,
+    "label": "休閒男",
+    "ageYears": 39,
+    "massKg": 62,
+    "canSit": true,
+    "tris": 9295,
+    "kb": 348,
+    "prims": 3
+  },
+  {
+    "index": 120,
+    "label": "上班族女7",
+    "ageYears": 46,
+    "massKg": 60,
+    "canSit": true,
+    "tris": 9921,
+    "kb": 338,
+    "prims": 3
+  },
+  {
+    "index": 121,
+    "label": "大學生女",
+    "ageYears": 21,
+    "massKg": 50,
+    "canSit": false,
+    "tris": 9684,
+    "kb": 276,
+    "prims": 3
+  },
+  {
+    "index": 122,
+    "label": "年長女",
+    "ageYears": 80,
+    "massKg": 53,
+    "canSit": true,
+    "tris": 10129,
+    "kb": 318,
+    "prims": 3
+  },
+  {
+    "index": 123,
+    "label": "觀光客女",
+    "ageYears": 55,
+    "massKg": 61,
+    "canSit": false,
+    "tris": 9368,
+    "kb": 375,
+    "prims": 3
+  },
+  {
+    "index": 124,
+    "label": "運動女",
+    "ageYears": 23,
+    "massKg": 68,
+    "canSit": true,
+    "tris": 9308,
+    "kb": 310,
+    "prims": 3
+  },
+  {
+    "index": 125,
+    "label": "廚師男",
+    "ageYears": 43,
+    "massKg": 64,
+    "canSit": true,
+    "tris": 9912,
+    "kb": 210,
+    "prims": 2
+  },
+  {
+    "index": 126,
+    "label": "上班族女8",
+    "ageYears": 29,
+    "massKg": 58,
+    "canSit": false,
+    "tris": 10253,
+    "kb": 232,
+    "prims": 2
+  },
+  {
+    "index": 127,
+    "label": "大學生男",
+    "ageYears": 22,
+    "massKg": 62,
+    "canSit": false,
+    "tris": 9861,
+    "kb": 342,
+    "prims": 3
+  },
+  {
+    "index": 128,
+    "label": "年長男",
+    "ageYears": 83,
+    "massKg": 54,
+    "canSit": true,
+    "tris": 9874,
+    "kb": 236,
+    "prims": 2
+  },
+  {
+    "index": 129,
+    "label": "觀光客男",
+    "ageYears": 38,
+    "massKg": 63,
+    "canSit": false,
+    "tris": 9712,
+    "kb": 307,
+    "prims": 2
+  },
+  {
+    "index": 130,
+    "label": "運動男",
+    "ageYears": 29,
+    "massKg": 70,
+    "canSit": false,
+    "tris": 9861,
+    "kb": 256,
+    "prims": 2
+  },
+  {
+    "index": 131,
+    "label": "廚師女",
+    "ageYears": 35,
+    "massKg": 60,
+    "canSit": true,
+    "tris": 9891,
+    "kb": 215,
+    "prims": 2
+  },
+  {
+    "index": 132,
+    "label": "上班族女9",
+    "ageYears": 52,
+    "massKg": 56,
+    "canSit": true,
+    "tris": 9740,
+    "kb": 307,
+    "prims": 3
+  },
+  {
+    "index": 133,
+    "label": "大學生女",
+    "ageYears": 16,
+    "massKg": 46,
+    "canSit": true,
+    "tris": 9930,
+    "kb": 320,
+    "prims": 3
+  },
+  {
+    "index": 134,
+    "label": "年長女",
+    "ageYears": 69,
+    "massKg": 52,
+    "canSit": true,
+    "tris": 9773,
+    "kb": 302,
+    "prims": 3
+  },
+  {
+    "index": 135,
+    "label": "郵差男",
+    "ageYears": 50,
+    "massKg": 68,
+    "canSit": false,
+    "tris": 9328,
+    "kb": 329,
+    "prims": 3
+  },
+  {
+    "index": 136,
+    "label": "上班族男1",
+    "ageYears": 25,
+    "massKg": 60,
+    "canSit": true,
+    "tris": 9175,
+    "kb": 343,
+    "prims": 3
+  },
+  {
+    "index": 137,
+    "label": "大學生男",
+    "ageYears": 17,
+    "massKg": 57,
+    "canSit": false,
+    "tris": 10022,
+    "kb": 361,
+    "prims": 3
+  },
+  {
+    "index": 138,
+    "label": "年長男",
+    "ageYears": 76,
+    "massKg": 60,
+    "canSit": true,
+    "tris": 9257,
+    "kb": 366,
+    "prims": 3
+  },
+  {
+    "index": 139,
+    "label": "警察近似男",
+    "ageYears": 34,
+    "massKg": 70,
+    "canSit": true,
+    "tris": 9205,
+    "kb": 208,
+    "prims": 2
+  },
+  {
+    "index": 140,
+    "label": "上班族男2",
+    "ageYears": 28,
+    "massKg": 69,
+    "canSit": true,
+    "tris": 10139,
+    "kb": 284,
+    "prims": 3
+  },
+  {
+    "index": 141,
+    "label": "大學生女",
+    "ageYears": 20,
+    "massKg": 54,
+    "canSit": false,
+    "tris": 9474,
+    "kb": 306,
+    "prims": 3
+  },
+  {
+    "index": 142,
+    "label": "上班族男3",
+    "ageYears": 33,
+    "massKg": 62,
+    "canSit": true,
+    "tris": 9250,
+    "kb": 259,
+    "prims": 3
+  },
+  {
+    "index": 143,
+    "label": "大學生男",
+    "ageYears": 15,
+    "massKg": 53,
+    "canSit": false,
+    "tris": 9419,
+    "kb": 265,
+    "prims": 3
+  },
+  {
+    "index": 144,
+    "label": "上班族男4",
+    "ageYears": 37,
+    "massKg": 71,
+    "canSit": true,
+    "tris": 9208,
+    "kb": 329,
+    "prims": 3
+  },
+  {
+    "index": 145,
+    "label": "上班族男5",
+    "ageYears": 41,
+    "massKg": 64,
+    "canSit": true,
+    "tris": 10296,
+    "kb": 227,
+    "prims": 2
+  },
+  {
+    "index": 146,
+    "label": "上班族男6",
+    "ageYears": 45,
+    "massKg": 73,
+    "canSit": true,
+    "tris": 9849,
+    "kb": 238,
+    "prims": 2
+  },
+  {
+    "index": 147,
+    "label": "上班族男7",
+    "ageYears": 49,
+    "massKg": 60,
+    "canSit": true,
+    "tris": 10186,
+    "kb": 240,
+    "prims": 2
+  },
+  {
+    "index": 148,
+    "label": "上班族男8",
+    "ageYears": 54,
+    "massKg": 69,
+    "canSit": true,
+    "tris": 9901,
+    "kb": 219,
+    "prims": 2
+  },
+  {
+    "index": 149,
+    "label": "上班族男9",
+    "ageYears": 30,
+    "massKg": 62,
+    "canSit": true,
+    "tris": 9213,
+    "kb": 326,
+    "prims": 3
+  }
+]

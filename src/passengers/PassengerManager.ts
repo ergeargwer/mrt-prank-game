@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { PhysicsWorld, RagdollHandle } from '../physics';
 import type {
-  PassengerCountOption,
   PassengerState,
   PoseType,
   RagdollPartKey,
@@ -24,10 +23,19 @@ import type { ExchangePlan, Rng } from '../game/Stations';
 export const MAX_DYNAMIC_RAGDOLLS = 16;
 const RECOVERY_REST_SECONDS = 1.5;
 const RECOVERY_LERP_SECONDS = 0.5;
+const SHEEPISH_SECONDS = 1.5;
 /** Door centres on the back wall (scene doors at x = ±3.9, z = -1.45). */
 export const DOOR_XS = [-3.9, 3.9];
 const PLATFORM_Z = -2.35;
 const WALK_SPEED = 0.92; // m/s, brisk commuter pace
+
+/** A falling passenger physically bumped into a standing one. */
+export interface CollisionVoiceEvent {
+  strikerPoolId: number;
+  victimPoolId: number;
+  impactSpeed: number;
+  worldPos: Vec3;
+}
 
 export interface KnockdownScoreEvent {
   passengerId: number;
@@ -78,6 +86,17 @@ interface ManagedPassenger {
   walk: WalkState | null;
   restTimer: number;
   recoverTimer: number;
+  /** Sheepish phase timer (head bowed, brushing clothes after a fall). */
+  sheepishTimer: number;
+  /** Where/how to stand after recovery: nearest handhold, not the old slot. */
+  pendingRecovery: {
+    pos: Vec3;
+    yaw: number;
+    pose: PoseType;
+    grip: GripAssignment | null;
+  } | null;
+  /** True once a fall moved this passenger off their original slot. */
+  relocated: boolean;
   pendingImpulse: Vec3 | null;
   pendingSpin: Vec3 | null;
   queuedAtTime: number;
@@ -139,10 +158,67 @@ export const PASSENGER_SLOTS: PassengerSlotInfo[] = [
   { x: 1.35, z: 0.45, yaw: Math.PI, pose: 'grab' },
   { x: -0.15, z: 0.35, yaw: Math.PI * 0.85, pose: 'phone' },
   { x: 0.15, z: -0.35, yaw: -0.15, pose: 'idle' },
+  // Rush-hour extra standing slots (25..40): second row against the
+  // seat backs (|z| = 0.62) plus car-end spots, offset from row one.
+  { x: -5.6, z: -0.12, yaw: Math.PI * 0.5, pose: 'idle' },
+  { x: -4.34, z: 0.62, yaw: Math.PI, pose: 'grab' },
+  { x: -4.34, z: -0.62, yaw: 0, pose: 'grab' },
+  { x: -3.48, z: 0.62, yaw: Math.PI, pose: 'grab' },
+  { x: -3.48, z: -0.62, yaw: 0, pose: 'grab' },
+  { x: -1.76, z: 0.62, yaw: Math.PI, pose: 'grab' },
+  { x: -1.76, z: -0.62, yaw: 0, pose: 'phone' },
+  { x: -0.7, z: 0.02, yaw: Math.PI * 0.5, pose: 'idle' },
+  { x: 0.7, z: -0.02, yaw: -Math.PI * 0.5, pose: 'idle' },
+  { x: 1.68, z: 0.62, yaw: Math.PI, pose: 'grab' },
+  { x: 1.68, z: -0.62, yaw: 0, pose: 'grab' },
+  { x: 3.4, z: 0.62, yaw: Math.PI, pose: 'phone' },
+  { x: 3.4, z: -0.62, yaw: 0, pose: 'grab' },
+  { x: 4.26, z: 0.62, yaw: Math.PI, pose: 'grab' },
+  { x: 4.26, z: -0.62, yaw: 0, pose: 'phone' },
+  { x: 5.6, z: 0.12, yaw: -Math.PI * 0.5, pose: 'idle' },
 ];
 
-export function generatePassengerLayout(count: PassengerCountOption): PassengerSlotInfo[] {
-  return PASSENGER_SLOTS.slice(0, count);
+export function generatePassengerLayout(count: number): PassengerSlotInfo[] {
+  return PASSENGER_SLOTS.slice(0, Math.min(count, PASSENGER_SLOTS.length));
+}
+
+/**
+ * After a fall, a passenger does NOT return to their old spot: they
+ * sheepishly grab the nearest free handhold (strap ring / pole) to
+ * where they landed, or brace against a seat back if none is free.
+ */
+export function findRecoverySpot(
+  landedPos: Vec3,
+  reservedGrips: GripAssignment[],
+): { pos: Vec3; yaw: number; pose: PoseType; grip: GripAssignment | null } {
+  const clamp = (v: number, lo: number, hi: number) =>
+    Math.min(hi, Math.max(lo, v));
+  const x = clamp(landedPos.x, -5.6, 5.6);
+  const z = clamp(landedPos.z, -0.72, 0.72);
+  // Face the nearer seat row (typical strap-grip stance).
+  const yaw = z >= 0 ? Math.PI : 0;
+  const [grip] = assignGrips([{ x, z, yaw, pose: 'grab' }], [true], reservedGrips);
+  if (grip) {
+    // Stand under/beside the handhold so the IK arm reaches naturally.
+    const standZ =
+      grip.kind === 'strap'
+        ? clamp(grip.point.z + Math.sign(z || grip.point.z) * 0.12, -0.72, 0.72)
+        : z;
+    return {
+      pos: { x: clamp(grip.point.x + (x - grip.point.x) * 0.4, -5.6, 5.6), y: 0, z: standZ },
+      yaw,
+      pose: 'grab',
+      grip,
+    };
+  }
+  // No free handhold: brace against the seat back, facing the aisle.
+  const braceZ = (z >= 0 ? 1 : -1) * 0.72;
+  return {
+    pos: { x, y: 0, z: braceZ },
+    yaw: z >= 0 ? 0 : Math.PI,
+    pose: 'idle',
+    grip: null,
+  };
 }
 
 function shuffled<T>(items: T[], rng: Rng): T[] {
@@ -194,7 +270,7 @@ export class PassengerManager {
    * Seated slots go to the oldest sit-capable passengers (priority
    * bays first); the wife takes a standing grab slot.
    */
-  spawnPassengers(count: PassengerCountOption, rng: Rng = Math.random): void {
+  spawnPassengers(count: number, rng: Rng = Math.random): void {
     this.clear();
     const slotIndices = PASSENGER_SLOTS.map((_, i) => i).slice(0, count);
     const others = shuffled(
@@ -323,6 +399,9 @@ export class PassengerManager {
       walk: null,
       restTimer: 0,
       recoverTimer: 0,
+      sheepishTimer: 0,
+      pendingRecovery: null,
+      relocated: false,
       pendingImpulse: null,
       pendingSpin: null,
       queuedAtTime: 0,
@@ -353,26 +432,32 @@ export class PassengerManager {
     p: ManagedPassenger,
     pose: PoseType,
     grip: GripAssignment | null,
+    atPos?: Vec3,
+    atYaw?: number,
   ): ManagedPassenger {
-    const { poolId, id: slotIndex, rideStations } = p;
-    const pos = { ...p.rig.homePos };
-    const yaw = p.rig.homeYaw;
+    const { poolId, id: slotIndex, rideStations, relocated } = p;
+    const pos = atPos ? { ...atPos } : { ...p.rig.homePos };
+    const yaw = atYaw ?? p.rig.homeYaw;
     this.removePassenger(p);
     const next = this.createPassenger(poolId, slotIndex, pose, grip, pos, yaw);
     next.rideStations = rideStations;
+    next.relocated = relocated;
     return next;
   }
 
   /** Snap everyone back to standing (doors opening: no ragdolls mid-dwell). */
   resetAllStanding(): void {
     for (const p of this.passengers) {
-      if (p.state === 'ragdoll' || p.state === 'queued' || p.state === 'recovering') {
+      if (p.state === 'ragdoll' || p.state === 'queued' || p.state === 'recovering' || p.state === 'sheepish') {
         p.state = 'standing';
         p.chainDepth = 0;
         p.pendingImpulse = null;
         p.pendingSpin = null;
-        const slot = PASSENGER_SLOTS[p.id];
-        p.rig.setHome({ x: slot.x, y: slot.y ?? 0, z: slot.z }, slot.yaw);
+        if (!p.relocated) {
+          const slot = PASSENGER_SLOTS[p.id];
+          p.rig.setHome({ x: slot.x, y: slot.y ?? 0, z: slot.z }, slot.yaw);
+        }
+        p.pendingRecovery = null;
         p.rig.applyStandingAnimation(this.elapsedSec, 0, 0);
         const targets = p.rig.getBoneWorldTransforms();
         p.rig.syncVisualsToTransforms(targets);
@@ -418,7 +503,7 @@ export class PassengerManager {
       let p = orig;
       if (p.pose === 'seated') p = this.rebuildPassenger(p, 'idle', null);
       p.grip = null;
-      const slot = PASSENGER_SLOTS[p.id];
+      const slot = { x: p.rig.homePos.x, z: p.rig.homePos.z };
       const doorX = Math.abs(slot.x - DOOR_XS[0]) < Math.abs(slot.x - DOOR_XS[1])
         ? DOOR_XS[0]
         : DOOR_XS[1];
@@ -683,11 +768,35 @@ export class PassengerManager {
         p.rig.lerpVisualsToward(targets, alpha);
 
         if (p.recoverTimer >= RECOVERY_LERP_SECONDS) {
-          p.state = 'standing';
+          // Up again — sheepishly grab the nearest handhold where they
+          // landed instead of returning to the original slot.
+          const spot = p.pendingRecovery;
           p.chainDepth = 0;
-          p.rig.syncVisualsToTransforms(targets);
-          this.physics.setPassengerMode(p.handle, false, targets);
+          if (spot) {
+            const next = this.rebuildPassenger(p, spot.pose, spot.grip, spot.pos, spot.yaw);
+            next.relocated = true;
+            next.state = 'sheepish';
+            next.sheepishTimer = 0;
+            next.pendingRecovery = null;
+            const t2 = next.rig.getBoneWorldTransforms();
+            next.rig.syncVisualsToTransforms(t2);
+            this.physics.setPassengerMode(next.handle, false, t2);
+          } else {
+            p.state = 'standing';
+            p.rig.syncVisualsToTransforms(targets);
+            this.physics.setPassengerMode(p.handle, false, targets);
+          }
         }
+      } else if (p.state === 'sheepish') {
+        // 悻悻然: head bowed, brushing clothes, one hand already on
+        // the nearest handhold (grip IK), then settle into standing.
+        p.sheepishTimer += dt;
+        const progress = Math.min(1, p.sheepishTimer / SHEEPISH_SECONDS);
+        p.rig.applySheepishAnimation(this.elapsedSec, progress, strapAngle);
+        const transforms = p.rig.getBoneWorldTransforms();
+        p.rig.syncSheepish(transforms, progress);
+        this.physics.updateKinematicParts(p.handle, transforms, dt);
+        if (p.sheepishTimer >= SHEEPISH_SECONDS) p.state = 'standing';
       }
     }
   }
@@ -695,8 +804,10 @@ export class PassengerManager {
   updatePostStep(dt: number): {
     scoreEvents: KnockdownScoreEvent[];
     chainKnockdowns: number;
+    collisionEvents: CollisionVoiceEvent[];
   } {
     const scoreEvents: KnockdownScoreEvent[] = [];
+    const collisionEvents: CollisionVoiceEvent[] = [];
     let chainKnockdowns = 0;
 
     // 1. Handle chain collisions from physics world
@@ -704,7 +815,19 @@ export class PassengerManager {
     for (const c of contacts) {
       const striker = this.byId.get(c.dynamicPassengerId);
       const victim = this.byId.get(c.standingPassengerId);
-      if (!striker || !victim || victim.state !== 'standing') continue;
+      if (!striker || !victim) continue;
+      // Bumped into someone while falling: apology / scolding voices,
+      // whether or not the victim goes down.
+      if (c.impactSpeed > 1.1 && victim.state !== 'ragdoll') {
+        const vp = victim.rig.homePos;
+        collisionEvents.push({
+          strikerPoolId: striker.poolId,
+          victimPoolId: victim.poolId,
+          impactSpeed: c.impactSpeed,
+          worldPos: { x: vp.x, y: 1.55, z: vp.z },
+        });
+      }
+      if (victim.state !== 'standing') continue;
       // Gripping / seated passengers also resist being bowled over by a
       // flying neighbour: the impact must beat their stability tier.
       if (c.impactSpeed < 0.6 + victim.stability * 0.7) continue;
@@ -787,6 +910,13 @@ export class PassengerManager {
           p.state = 'recovering';
           p.recoverTimer = 0;
           p.restTimer = 0;
+          // Stand up where they landed and grab the nearest free
+          // handhold — no walking back to the original slot.
+          const reserved = this.passengers
+            .filter((q) => q !== p && q.grip && q.state !== 'ragdoll')
+            .map((q) => q.grip as GripAssignment);
+          p.pendingRecovery = findRecoverySpot(torsoPos, reserved);
+          p.rig.setHome(p.pendingRecovery.pos, p.pendingRecovery.yaw);
           const standTargets = p.rig.getBoneWorldTransforms();
           this.physics.setPassengerMode(p.handle, false, standTargets);
         }
@@ -795,7 +925,7 @@ export class PassengerManager {
       }
     }
 
-    return { scoreEvents, chainKnockdowns };
+    return { scoreEvents, chainKnockdowns, collisionEvents };
   }
 
   clear(): void {

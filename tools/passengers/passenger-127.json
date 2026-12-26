@@ -1,0 +1,44 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-127",
+    "seed": 6451,
+    "gender": 1,
+    "ageYears": 22,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.571,
+    "weight": 0.36,
+    "muscle": 0.4,
+    "skin": "young_asian_male",
+    "eyes": "brownlight",
+    "hair": "culturalibre_hair_02",
+    "hairColor": "#201410",
+    "hairTint": "#201410",
+    "shoes": "sneakers",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "oversized_tee",
+    "bottom": "baggy_jeans",
+    "outfit": "none",
+    "garmentStyles": {
+      "oversized_tee": {
+        "color": "#f72585"
+      },
+      "baggy_jeans": {
+        "color": "#4361ee",
+        "pattern": "denim"
+      }
+    }
+  }
+}

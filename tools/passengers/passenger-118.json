@@ -1,0 +1,48 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-118",
+    "seed": 6334,
+    "gender": 0,
+    "ageYears": 52,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.561,
+    "weight": 0.6,
+    "muscle": 0.55,
+    "skin": "middleage_asian_female",
+    "eyes": "blackbrown",
+    "hair": "rehmanpolanski_hair_bun_brown",
+    "hairColor": "#40260f",
+    "hairTint": "#40260f",
+    "shoes": "shoes03",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "uniform_shirt_long",
+    "bottom": "fatigue_pants",
+    "outfit": "none",
+    "garmentStyles": {
+      "uniform_shirt_long": {
+        "color": "#5a189a",
+        "pattern": "solid"
+      },
+      "fatigue_pants": {
+        "color": "#8d99ae",
+        "pattern": "solid"
+      }
+    },
+    "accessories": [
+      "gloves"
+    ]
+  }
+}

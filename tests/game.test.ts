@@ -117,13 +117,13 @@ describe('GameLogic', () => {
 });
 
 describe('Passenger layout & stress cap', () => {
-  it('generates exact 16, 20, and 24 passenger layouts within aisle bounds', () => {
+  it('generates exact 20, 28, and 36 passenger layouts within aisle bounds', () => {
     expect(MAX_DYNAMIC_RAGDOLLS).toBe(16);
-    for (const count of [16, 20, 24] as const) {
+    for (const count of [20, 28, 36] as const) {
       const slots = generatePassengerLayout(count);
       expect(slots).toHaveLength(count);
       for (const s of slots) {
-        expect(Math.abs(s.x)).toBeLessThanOrEqual(5.5);
+        expect(Math.abs(s.x)).toBeLessThanOrEqual(5.7);
         // Standing in the aisle; seated on the benches (|z| = 1.24).
         expect(Math.abs(s.z)).toBeLessThanOrEqual(s.pose === 'seated' ? 1.3 : 0.75);
       }

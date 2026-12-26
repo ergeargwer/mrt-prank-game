@@ -121,3 +121,53 @@ seed = 2400 + index、asian=1；身高為原始匯出 GLB 的 POSITION bbox Y �
   38 female_casualsuit02 為連身短褲、不合 52 歲標籤 → 改 female_elegantsuit01；
   35 racer_casual_shirt 顏色未生效（灰色）→ 改 uniform_shirt 橘色。
 - 無產出失敗者；24 名全數完成，未複製舊模型。
+
+## 第三池（passenger-48 … passenger-149，2026-12-26 新增）
+
+同上管線（工作目錄 `~/workspace/.ara-pool3-work`，ara CLI 沿用第二池 `~/workspace/.ara-pool2-work/ara-pkg`；
+3 平行程序，seed = 4800 + index×13）。人偶池由 48 人擴至 150 人，強調各式多樣性（非上班族同質化）。
+參數 JSON `passenger-48.json` … `passenger-149.json`；metadata `pool3-meta.json`
+（陣列每筆 `{index,label,ageYears,massKg,canSit,tris,kb,prims}`，kb = KiB 四捨五入，massKg 依身高/體型估 45–80）。
+
+### 類型分布（共 102 名，女 51／男 51，年齡 15–83）
+
+| 類型 | 人數 | 備註 |
+|---|---|---|
+| 上班族 | 18 | 套裝/襯衫裙裝/商務休閒，briefcase/handbag/phone，2 名 backpack |
+| 學生 | 12 | 高中制服 6＋大學生 6，含染髮、耳機 |
+| 長輩 | 10 | 66–83 歲，灰白髮，fedora/棒球帽 |
+| 制服族 | 10 | 保全 2（sheriff 近似）、醫護 2（scrub_top）、空服 2（絲質上衣＋鉛筆裙＋領巾）、廚師 2（chef_jacket＋chef_hat）、郵差 1、警察近似 1 |
+| 觀光客 | 8 | 熱帶襯衫、相機/墨鏡配件，含非亞裔造型 |
+| 運動員 | 8 | 足球/籃球/背心，高 muscle |
+| 親子造型 | 6 | 年輕媽媽 3＋年輕爸爸 3 |
+| 勞工技師 | 6 | worksuit/uniform＋手套，含反光背心＋工地帽 1 |
+| 休閒市民 | 6 | casualsuit/休閒分件 |
+| 外送員 | 4 | 鮮色 uniform＋棒球帽，1 名 carry=parcel |
+| 藝術家 | 4 | 染髮、相機/耳機 |
+| cosplay 風 | 4 | 粉色西裝、techwear＋mohawk、晚禮服、彩色造型 |
+| 孕婦造型 | 3 | weight 0.84–0.90 體型參數近似 |
+| 僧侶/修女近似 | 3 | clerical_shirt 深色＋長裙近似（canSit=false 1 名） |
+
+族裔參數：asian=1 共 95 名、caucasian 3 名、african 4 名（觀光客/運動員/cosplay）。
+canSit：true 60 名、false 42 名（backpack/parcel、鉛筆中長裙/長裙、及地洋裝、晚禮服為 false）。
+
+### 第三池驗證
+
+- 102 檔齊全：全部 skins=1、animations 含 Idle、EXT_meshopt_compression（+ KHR_mesh_quantization）、
+  primitives 2–3（≤5；2 prims 32 名、3 prims 70 名）。
+- 三角面 9,123–10,296（約 9–10k）、每檔 208–446 KB（KiB，<450KB）。
+- 總大小 31,235,124 bytes = 31.24 MB（29.79 MiB）；全池 150 人資產約 46.3 MB。
+- 實際身高（原始匯出 bbox Y）1.495–1.833m，全數在 1.45–1.90m 內。
+- 分件服裝全數 `outfit:"none"`；未使用 face_mask、sport_socks、set_suit_tie。
+
+### 第三池失敗/重試紀錄
+
+- pilot 先行驗證 25 組未用過服裝/髮型（scrub/chef/sheriff/clerical/techwear/鉛筆裙/afro/cornrows 等）：
+  color-only garmentStyles（不帶 pattern）全數匯出成功。
+- 身高參數斜率實測約 1.14–1.20 m/unit（非先前推估 0.5）：修正初始公式與迭代步長後，
+  全程僅 15 次身高重匯出（首批 4 名在修正前各重匯出 3 次，身高仍在界內保留）。
+- simplify ratio 迭代共 78 次額外管線重跑（面數校正為主）；prims 全數 ≤3，無需 drop 配件/帽子。
+- 82 號 resort_shorts pattern "denim" 不合法（僅 linen/solid/tropical）→ 改 solid 重產。
+- 73 號 set_clergy simplify 後 primitive 數改變、optimize-ara-model.py assert 失敗（多 ratio 皆然）
+  → 改 clerical_shirt 分件＋neck_scarf＋短鬍重產；其後與 105 號（紋理主導大小）各再降 ratio 一輪壓至 <450KB。
+- 無最終失敗者；102 名全數完成，未複製舊模型，未改 src/、未 commit。
