@@ -61,7 +61,7 @@ async function bootstrap() {
 
   // Procedural sound effects; AudioContext unlocks on first interaction.
   const sound = new SoundEngine();
-  const unlockSound = () => sound.unlock();
+  const unlockSound = () => sound.unlockFromGesture();
   window.addEventListener('pointerdown', unlockSound);
   window.addEventListener('keydown', unlockSound);
   window.addEventListener('touchstart', unlockSound, { passive: true });
@@ -372,13 +372,17 @@ async function bootstrap() {
       initialMuted: sound.muted,
       initialVolume: sound.volume,
       onMutedChange: (muted) => {
-        sound.unlock();
+        sound.unlockFromGesture();
         sound.setMuted(muted);
         if (!muted) sound.leverClick('N');
       },
       onVolumeChange: (volume) => {
-        sound.unlock();
+        sound.unlockFromGesture();
         sound.setVolume(volume);
+      },
+      onTestVoice: () => {
+        sound.unlockFromGesture();
+        sound.testVoice();
       },
     },
   });

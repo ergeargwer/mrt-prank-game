@@ -11,6 +11,7 @@ import type {
 import { AraVisual, type AraPassengerSpec } from './AraPassenger';
 import { strapGripPointAtAngle, type GripAssignment } from './GripPoints';
 import { solveArmIk } from './armIk';
+import type { BehaviorProfile, BehaviorVariant } from './BehaviorVariants';
 
 export interface PassengerAppearance {
   heightScale: number;
@@ -96,6 +97,7 @@ export class PassengerRig {
   private readonly armForeLength: number;
   /** Palm world position after the last grip IK solve, if gripping. */
   private palmWorldPos: THREE.Vector3 | null = null;
+  private behavior: BehaviorProfile | null = null;
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
 
@@ -513,6 +515,13 @@ export class PassengerRig {
     }
   }
 
+  setBehavior(behavior: BehaviorProfile): void {
+    this.behavior = behavior;
+    this.araVisual?.setBehavior(behavior);
+  }
+
+  getBehavior(): BehaviorProfile | null { return this.behavior; }
+
   applyStandingAnimation(
     timeSec: number,
     trainSwayZ: number,
@@ -585,12 +594,65 @@ export class PassengerRig {
       b.neck.rotation.set(0.04, Math.sin(t * 0.7) * 0.18, Math.sin(t * 0.6) * 0.05);
     }
 
+    // Behaviour-variant overlay: head/torso/arm/leg habits differ per
+    // person and phase, so a full car never moves in sync.
+    const bv = this.behavior?.idle;
+    if (bv) {
+      const bt = timeSec * bv.tempo + bv.phase;
+      const amp = bv.amplitude;
+      b.neck.rotation.x += bv.headPitch * 0.55 + Math.sin(bt * 1.7) * 0.035 * amp;
+      b.neck.rotation.y += Math.sin(bt * 0.63) * bv.headYaw;
+      b.torso.rotation.z += bv.torsoLean + Math.sin(bt * 0.9) * 0.018 * amp;
+      b.torso.rotation.y += Math.sin(bt * 0.47) * 0.05 * amp;
+      if (this.pose === 'idle') {
+        const gesture = Math.sin(bt * 2.3) * 0.16 * amp;
+        switch (bv.armMode) {
+          case 1: // arms crossed
+            b.leftShoulder.rotation.set(-0.42, 0.55, -0.25);
+            b.leftElbow.rotation.set(-1.85, 0, 0);
+            b.rightShoulder.rotation.set(-0.42, -0.55, 0.25);
+            b.rightElbow.rotation.set(-1.7, 0, 0);
+            break;
+          case 2: // hands on hips
+            b.leftShoulder.rotation.set(0.12, 0, -0.62);
+            b.leftElbow.rotation.set(-0.95, 0, 0);
+            b.rightShoulder.rotation.set(0.12, 0, 0.62);
+            b.rightElbow.rotation.set(-0.95, 0, 0);
+            break;
+          case 3: // one hand in pocket, other swinging
+            b.leftShoulder.rotation.set(0.22, 0, -0.18);
+            b.leftElbow.rotation.set(-0.55, 0, 0);
+            b.rightShoulder.rotation.x += gesture;
+            break;
+          case 4: // chatting gestures
+            b.leftShoulder.rotation.x += -0.35 + gesture;
+            b.leftElbow.rotation.x += -0.65;
+            b.rightShoulder.rotation.x += -0.35 - gesture;
+            b.rightElbow.rotation.x += -0.65;
+            break;
+          case 5: // holding a bag in front with both hands
+            b.leftShoulder.rotation.set(-0.34, 0.3, -0.12);
+            b.leftElbow.rotation.set(-0.72, 0, 0);
+            b.rightShoulder.rotation.set(-0.34, -0.3, 0.12);
+            b.rightElbow.rotation.set(-0.72, 0, 0);
+            break;
+          default:
+            b.leftShoulder.rotation.x += gesture * 0.5;
+            b.rightShoulder.rotation.x -= gesture * 0.5;
+        }
+      }
+    }
+
     if (this.pose !== 'seated') {
       // Slight stance weight shift
-      b.leftHip.rotation.set(-0.04, 0, -0.04);
-      b.leftKnee.rotation.set(0.08, 0, 0);
-      b.rightHip.rotation.set(0.04, 0, 0.04);
-      b.rightKnee.rotation.set(0.05, 0, 0);
+      const legMode = bv?.legMode ?? 0;
+      const stance = [0.04, 0.13, 0.02, 0.08, 0.17][legMode];
+      const bounce = legMode === 3 ? Math.abs(Math.sin((timeSec + (bv?.phase ?? 0)) * 2.6)) * 0.035 : 0;
+      b.root.position.y = this.homePos.y + bounce;
+      b.leftHip.rotation.set(-0.04, 0, -stance);
+      b.leftKnee.rotation.set(legMode === 2 ? 0.24 : 0.08, 0, 0);
+      b.rightHip.rotation.set(0.04, 0, stance);
+      b.rightKnee.rotation.set(legMode === 1 ? 0.2 : 0.05, 0, 0);
     }
 
     b.root.updateMatrixWorld(true);
@@ -612,14 +674,47 @@ export class PassengerRig {
     const brush = Math.sin(timeSec * 11) * 0.55 * fade;
     b.root.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
     b.root.rotation.set(0, this.homeYaw, 0);
+    const sv = this.behavior?.sheepish;
+    const gesture = sv ? (Number(sv.id.split('-')[1]) - 1) % 10 : 0;
+    const amp = sv?.amplitude ?? 1;
     b.pelvis.rotation.set(0.08 * fade, 0, 0);
-    b.torso.rotation.set(0.22 * fade, Math.sin(timeSec * 5.5) * 0.06 * fade, 0);
-    b.neck.rotation.set(0.55 * fade, Math.sin(timeSec * 2.2) * 0.12 * fade, 0);
+    b.torso.rotation.set(0.22 * fade * amp, Math.sin(timeSec * 5.5) * 0.06 * fade, 0);
+    // Gesture variants: glare toward the driver, shake head, bow, etc.
+    const headYaw =
+      gesture === 2 ? 0.85 * fade :
+      gesture === 3 ? Math.sin(timeSec * 7) * 0.32 * fade :
+      Math.sin(timeSec * 2.2) * 0.12 * fade;
+    b.neck.rotation.set((gesture === 9 ? 0.75 : 0.55) * fade, headYaw, 0);
     // Both arms brush at the torso; grip IK then plants one palm.
-    b.leftShoulder.rotation.set(-0.55 + brush, 0.25, -0.15);
-    b.leftElbow.rotation.set(-0.9 - Math.abs(brush) * 0.5, 0, 0);
-    b.rightShoulder.rotation.set(-0.55 - brush, -0.25, 0.15);
-    b.rightElbow.rotation.set(-0.9 - Math.abs(brush) * 0.5, 0, 0);
+    // Variants override: touch head / shrug / fix hair / palms together.
+    if (gesture === 1 || gesture === 6) {
+      b.rightShoulder.rotation.set(-2.35, -0.2, 0.35);
+      b.rightElbow.rotation.set(-1.15 + brush * 0.4, 0, 0);
+      b.leftShoulder.rotation.set(-0.4 + brush, 0.25, -0.15);
+      b.leftElbow.rotation.set(-0.8, 0, 0);
+    } else if (gesture === 5) {
+      b.leftShoulder.rotation.set(-0.25, 0, -0.95 * fade);
+      b.leftElbow.rotation.set(-0.35, 0, 0);
+      b.rightShoulder.rotation.set(-0.25, 0, 0.95 * fade);
+      b.rightElbow.rotation.set(-0.35, 0, 0);
+    } else if (gesture === 9) {
+      b.leftShoulder.rotation.set(-0.72, 0.42, -0.1);
+      b.leftElbow.rotation.set(-1.55, 0, 0);
+      b.rightShoulder.rotation.set(-0.72, -0.42, 0.1);
+      b.rightElbow.rotation.set(-1.55, 0, 0);
+    } else if (gesture === 8) {
+      // Pretend to check phone.
+      b.neck.rotation.x = 0.62 * fade;
+      b.leftShoulder.rotation.set(-0.58, 0.25, -0.08);
+      b.leftElbow.rotation.set(-1.3, 0, 0);
+      b.rightShoulder.rotation.set(-0.58, -0.25, 0.08);
+      b.rightElbow.rotation.set(-1.3, 0, 0);
+    } else {
+      b.leftShoulder.rotation.set(-0.55 + brush, 0.25, -0.15);
+      b.leftElbow.rotation.set(-0.9 - Math.abs(brush) * 0.5, 0, 0);
+      b.rightShoulder.rotation.set(-0.55 - brush, -0.25, 0.15);
+      b.rightElbow.rotation.set(-0.9 - Math.abs(brush) * 0.5, 0, 0);
+    }
     b.leftHip.rotation.set(-0.05, 0, -0.05);
     b.leftKnee.rotation.set(0.1, 0, 0);
     b.rightHip.rotation.set(0.05, 0, 0.05);
@@ -634,6 +729,67 @@ export class PassengerRig {
     progress: number,
   ): void {
     this.araVisual?.updateSheepish(this.lastAnimTimeSec, progress, this.lastStrapAngle);
+    (Object.keys(this.partMeshes) as RagdollPartKey[]).forEach((key) => {
+      const meshGroup = this.partMeshes[key];
+      const xf = transforms[key];
+      meshGroup.position.set(xf.position.x, xf.position.y, xf.position.z);
+      meshGroup.quaternion.set(xf.rotation.x, xf.rotation.y, xf.rotation.z, xf.rotation.w);
+    });
+  }
+
+  /**
+   * Unstable-but-standing reaction (did not fall): stagger, windmill
+   * arms, brace, crouch, freeze... `progress` 0..1 over the reaction.
+   */
+  applyUnstableAnimation(timeSec: number, progress: number, strapAngle = 0): void {
+    this.applyStandingAnimation(timeSec, 0, strapAngle);
+    const uv: BehaviorVariant | undefined = this.behavior?.unstable;
+    const reaction = uv ? Math.floor((Number(uv.id.split('-')[1]) - 1) / 2) % 10 : 0;
+    const side = uv?.side ?? 1;
+    const env = Math.sin(Math.min(1, progress) * Math.PI) * (uv?.amplitude ?? 1);
+    const b = this.bones;
+    const wobble = Math.sin(progress * Math.PI * 5 * (uv?.tempo ?? 1));
+    b.root.position.x = this.homePos.x + side * 0.07 * env;
+    b.root.position.y = this.homePos.y - (reaction === 4 ? 0.22 * env : 0) + (reaction === 5 ? Math.abs(Math.sin(progress * Math.PI * 2)) * 0.07 * env : 0);
+    b.torso.rotation.z += side * 0.22 * env + wobble * 0.05 * env;
+    b.torso.rotation.x += (reaction === 4 ? 0.4 : 0.12) * env;
+    b.neck.rotation.z += -side * 0.18 * env;
+    if (reaction === 1 || reaction === 7) {
+      // Windmill / arms spread for balance.
+      const flap = Math.sin(timeSec * 16) * 0.7 * env;
+      b.leftShoulder.rotation.set(flap, 0, -1.15 * env);
+      b.rightShoulder.rotation.set(-flap, 0, 1.15 * env);
+      b.leftElbow.rotation.set(-0.3, 0, 0);
+      b.rightElbow.rotation.set(-0.3, 0, 0);
+    } else if (reaction === 2 || reaction === 8) {
+      // Brace against wall / seat back with one arm.
+      const shoulder = side < 0 ? b.leftShoulder : b.rightShoulder;
+      const elbow = side < 0 ? b.leftElbow : b.rightElbow;
+      shoulder.rotation.set(-0.5 * env, 0, side * 1.05 * env);
+      elbow.rotation.set(-0.18, 0, 0);
+    } else if (reaction === 3) {
+      // Grab the neighbour's arm.
+      const shoulder = side < 0 ? b.leftShoulder : b.rightShoulder;
+      shoulder.rotation.set(-0.85 * env, side * -0.5 * env, side * 0.55 * env);
+    } else if (reaction === 9) {
+      // Freeze stiff.
+      b.leftShoulder.rotation.set(0, 0, -0.28 * env);
+      b.rightShoulder.rotation.set(0, 0, 0.28 * env);
+      b.neck.rotation.x -= 0.12 * env;
+    }
+    // Stagger steps for most reactions.
+    if (reaction !== 9) {
+      b.leftHip.rotation.x += Math.sin(progress * Math.PI * 4) * 0.34 * env;
+      b.rightHip.rotation.x -= Math.sin(progress * Math.PI * 4) * 0.34 * env;
+      b.leftKnee.rotation.x += Math.max(0, Math.sin(progress * Math.PI * 4)) * 0.4 * env;
+      b.rightKnee.rotation.x += Math.max(0, -Math.sin(progress * Math.PI * 4)) * 0.4 * env;
+    }
+    b.root.updateMatrixWorld(true);
+    this.solveGripIk(strapAngle);
+  }
+
+  syncUnstable(transforms: Record<RagdollPartKey, Transform>, progress: number): void {
+    this.araVisual?.updateUnstable(this.lastAnimTimeSec, progress, this.lastStrapAngle);
     (Object.keys(this.partMeshes) as RagdollPartKey[]).forEach((key) => {
       const meshGroup = this.partMeshes[key];
       const xf = transforms[key];
@@ -660,8 +816,10 @@ export class PassengerRig {
     this.lastAnimTimeSec = timeSec;
     this.lastSwayZ = 0;
     const b = this.bones;
-    const swing = Math.sin(phase);
-    const swingOpp = Math.sin(phase + Math.PI);
+    const wv = this.behavior?.walking;
+    const amp = wv?.amplitude ?? 1;
+    const swing = Math.sin(phase * (wv?.tempo ?? 1) + (wv?.phase ?? 0) * 0.15);
+    const swingOpp = Math.sin(phase * (wv?.tempo ?? 1) + (wv?.phase ?? 0) * 0.15 + Math.PI);
     b.root.position.set(
       this.homePos.x,
       this.homePos.y + Math.abs(Math.cos(phase)) * 0.03,
@@ -670,14 +828,14 @@ export class PassengerRig {
     b.root.rotation.set(0, this.homeYaw, Math.sin(phase) * 0.03);
     b.pelvis.rotation.set(0.05, swing * 0.08, 0);
     b.torso.rotation.set(0.06, -swing * 0.06, 0);
-    b.neck.rotation.set(-0.03, 0, 0);
-    b.leftHip.rotation.set(-swing * 0.55, 0, -0.03);
+    b.neck.rotation.set(-0.03 + (wv?.headPitch ?? 0) * 0.7, Math.sin(timeSec * 0.8 + (wv?.phase ?? 0)) * (wv?.headYaw ?? 0), 0);
+    b.leftHip.rotation.set(-swing * 0.55 * amp, 0, -0.03);
     b.leftKnee.rotation.set(Math.max(0, -swingOpp) * 0.75 + 0.06, 0, 0);
-    b.rightHip.rotation.set(-swingOpp * 0.55, 0, 0.03);
+    b.rightHip.rotation.set(-swingOpp * 0.55 * amp, 0, 0.03);
     b.rightKnee.rotation.set(Math.max(0, -swing) * 0.75 + 0.06, 0, 0);
-    b.leftShoulder.rotation.set(-swingOpp * 0.34, 0, -0.1);
+    b.leftShoulder.rotation.set(-swingOpp * 0.34 * amp, 0, -0.1);
     b.leftElbow.rotation.set(-0.3 - Math.max(0, swingOpp) * 0.2, 0, 0);
-    b.rightShoulder.rotation.set(-swing * 0.34, 0, 0.1);
+    b.rightShoulder.rotation.set(-swing * 0.34 * amp, 0, 0.1);
     b.rightElbow.rotation.set(-0.3 - Math.max(0, swing) * 0.2, 0, 0);
     b.root.updateMatrixWorld(true);
     this.palmWorldPos = null;

@@ -3,6 +3,7 @@ import {
   ARRIVAL_JINGLE,
   SoundEngine,
   parseSoundSettings,
+  pickZhVoice,
   rumbleGainForSpeed,
   shouldScream,
 } from '../src/audio/SoundEngine';
@@ -47,6 +48,28 @@ describe('procedural MRT sound', () => {
     });
     expect(parseSoundSettings('{"volume":7}').volume).toBe(1);
     expect(parseSoundSettings('{"volume":-2}').volume).toBe(0);
+  });
+
+  it('prefers zh-TW voices for collision lines', () => {
+    const voices = [
+      { lang: 'en-US', name: 'Samantha' },
+      { lang: 'zh-CN', name: 'Tingting' },
+      { lang: 'zh-TW', name: 'Mei-Jia', localService: true },
+      { lang: 'zh-Hant-HK', name: 'Sin-ji' },
+    ];
+    expect(pickZhVoice(voices)?.lang).toBe('zh-TW');
+    expect(pickZhVoice([{ lang: 'en-US', name: 'Samantha' }])).toBeNull();
+  });
+
+  it('collision voices return subtitle lines even without TTS (fallback path)', () => {
+    const engine = new SoundEngine();
+    const lines = engine.collisionVoices();
+    // Node has no window: null is acceptable headless; in browser the
+    // fallback guarantees lines + audible feedback.
+    expect(lines === null || typeof lines.victim === 'string').toBe(true);
+    expect(engine.collisionVoiceState().speechPrimed).toBe(false);
+    expect(() => engine.unlockFromGesture()).not.toThrow();
+    expect(() => engine.testVoice()).not.toThrow();
   });
 
   it('engine is safe without AudioContext / DOM (headless, SSR)', () => {

@@ -95,6 +95,30 @@ export const VICTIM_LINES = [
 ] as const;
 
 /** Pick one apology + one scolding line (rng injectable for tests). */
+/** Pick the best zh voice: exact zh-TW first, then zh-Hant, then any zh. */
+export function pickZhVoice<T extends { lang: string; name?: string; localService?: boolean }>(
+  voices: readonly T[],
+): T | null {
+  const score = (v: T): number => {
+    const lang = v.lang.toLowerCase().replace('_', '-');
+    let n = 0;
+    if (lang === 'zh-tw') n += 100;
+    else if (lang.startsWith('zh-hant')) n += 80;
+    else if (lang.startsWith('zh')) n += 50;
+    else return -1;
+    if (/mei-jia|meijia|yating|ya-ting|hanhan|sin-ji/i.test(v.name ?? '')) n += 12;
+    if (v.localService) n += 4;
+    return n;
+  };
+  let best: T | null = null;
+  let bestScore = -1;
+  for (const v of voices) {
+    const n = score(v);
+    if (n > bestScore) { bestScore = n; best = v; }
+  }
+  return best;
+}
+
 export function pickCollisionLines(rng: () => number = Math.random): {
   apology: string;
   victim: string;
@@ -121,6 +145,14 @@ export class SoundEngine {
   private lastClickAt = 0;
   private lastCollisionVoiceAt = 0;
   private activeVoices = 0;
+  /** iPad Safari: speechSynthesis only speaks after an utterance has
+   *  been started inside a user gesture. Track the prime + diagnostics. */
+  private speechPrimed = false;
+  private speechPrimeAttempted = false;
+  private voicesReady = false;
+  private lastSpeechError: string | null = null;
+  private fallbackVoiceCount = 0;
+  private liveUtterances = new Set<SpeechSynthesisUtterance>();
 
   // Ambient loop nodes (created on unlock).
   private rumbleGain: GainNode | null = null;
@@ -130,6 +162,15 @@ export class SoundEngine {
 
   constructor() {
     this.settings = this.loadSettings();
+    // Voices load asynchronously on iOS; refresh the cache when ready.
+    try {
+      const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+      if (synth) {
+        const refresh = () => { this.voicesReady = synth.getVoices().length > 0; };
+        refresh();
+        synth.addEventListener?.('voiceschanged', refresh);
+      }
+    } catch { /* TTS unavailable; fallback voice covers it */ }
   }
 
   get muted(): boolean {
@@ -143,12 +184,28 @@ export class SoundEngine {
   }
 
   /** Headless / dev state snapshot. */
-  state(): { unlocked: boolean; ctxState: string; muted: boolean; volume: number } {
+  state(): {
+    unlocked: boolean; ctxState: string; muted: boolean; volume: number;
+    speechPrimed: boolean; voicesReady: boolean; zhVoice: string | null;
+    lastSpeechError: string | null; fallbackVoiceCount: number;
+  } {
+    let zhVoice: string | null = null;
+    try {
+      const v = typeof window !== 'undefined' && window.speechSynthesis
+        ? pickZhVoice(window.speechSynthesis.getVoices())
+        : null;
+      zhVoice = v ? `${v.name ?? ''} (${v.lang})` : null;
+    } catch { /* diagnostics only */ }
     return {
       unlocked: this.unlocked,
       ctxState: this.ctx?.state ?? 'none',
       muted: this.settings.muted,
       volume: this.settings.volume,
+      speechPrimed: this.speechPrimed,
+      voicesReady: this.voicesReady,
+      zhVoice,
+      lastSpeechError: this.lastSpeechError,
+      fallbackVoiceCount: this.fallbackVoiceCount,
     };
   }
 
@@ -376,53 +433,185 @@ export class SoundEngine {
   }
 
   /**
-   * Collision voices: striker apologizes, victim scolds (zh-TW TTS,
-   * pitch/rate varied per role). Throttled, at most 2 utterances at
-   * once so a mass fall does not turn into a shouting match. Returns
-   * the lines actually spoken (for subtitle bubbles), or null when
-   * throttled/muted/unavailable.
+   * Prime speechSynthesis inside a user gesture (iPad Safari requires
+   * this; utterances started later from timers are silently dropped).
+   * Also unlocks the AudioContext. Safe to call on every gesture.
+   */
+  unlockFromGesture(): void {
+    this.unlock();
+    if (this.speechPrimed || typeof window === 'undefined') return;
+    const synth = window.speechSynthesis;
+    if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return;
+    try {
+      synth.resume();
+      // A near-silent short utterance started synchronously in the
+      // gesture handler unlocks later programmatic speech on iOS.
+      const u = new SpeechSynthesisUtterance('好');
+      u.lang = 'zh-TW';
+      u.volume = 0.01;
+      u.rate = 2;
+      const voice = pickZhVoice(synth.getVoices());
+      if (voice) u.voice = voice;
+      this.liveUtterances.add(u);
+      const done = () => this.liveUtterances.delete(u);
+      u.onstart = () => { this.speechPrimed = true; };
+      u.onend = () => { this.speechPrimed = true; done(); };
+      u.onerror = (e) => {
+        this.lastSpeechError = String((e as SpeechSynthesisErrorEvent).error ?? 'prime-error');
+        done();
+      };
+      this.speechPrimeAttempted = true;
+      synth.speak(u);
+      // Some iOS versions never fire onstart for volume~0; if the queue
+      // drains without error, treat speech as primed.
+      window.setTimeout(() => {
+        if (!synth.speaking && !synth.pending) this.speechPrimed = true;
+      }, 900);
+    } catch (err) {
+      this.lastSpeechError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  /** Audible test line for the 🗣 button (also primes speech). */
+  testVoice(): boolean {
+    this.unlockFromGesture();
+    if (this.settings.muted) return false;
+    const ok = this.speakLine('語音測試，抓好扶手！', 1.1, 1.05, true);
+    if (!ok) this.fallbackVoice('語音測試，抓好扶手！', 1.1);
+    return true;
+  }
+
+  /**
+   * Speak one line now (no setTimeout: iOS drops timer-started
+   * utterances). Keeps a strong reference until end/error (iOS GCs
+   * unreferenced utterances mid-speech). Returns false when TTS is
+   * unavailable so the caller can use the synthesized fallback.
+   */
+  private speakLine(text: string, pitch: number, rate: number, force = false): boolean {
+    if (typeof window === 'undefined') return false;
+    const synth = window.speechSynthesis;
+    if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return false;
+    if (!force && this.activeVoices >= 2) return false;
+    try {
+      synth.resume();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'zh-TW';
+      u.pitch = pitch;
+      u.rate = rate;
+      u.volume = Math.min(1, this.settings.volume + 0.2);
+      const voice = pickZhVoice(synth.getVoices());
+      if (voice) u.voice = voice;
+      this.liveUtterances.add(u);
+      this.activeVoices += 1;
+      let started = false;
+      let settled = false;
+      const settle = () => {
+        if (settled) return;
+        settled = true;
+        this.liveUtterances.delete(u);
+        this.activeVoices = Math.max(0, this.activeVoices - 1);
+      };
+      u.onstart = () => { started = true; this.speechPrimed = true; };
+      u.onend = settle;
+      u.onerror = (e) => {
+        this.lastSpeechError = String((e as SpeechSynthesisErrorEvent).error ?? 'speech-error');
+        settle();
+        if (!started) this.fallbackVoice(text, pitch);
+      };
+      synth.speak(u);
+      // Watchdog: if speech never starts (iOS silent drop), cancel the
+      // stuck utterance and give audible synthesized feedback instead.
+      window.setTimeout(() => {
+        if (!started && !settled) {
+          try { synth.cancel(); } catch { /* ignore */ }
+          settle();
+          this.lastSpeechError = this.lastSpeechError ?? 'speech-not-started';
+          this.fallbackVoice(text, pitch);
+        }
+      }, 850);
+      window.setTimeout(settle, 5000);
+      return true;
+    } catch (err) {
+      this.lastSpeechError = err instanceof Error ? err.message : String(err);
+      return false;
+    }
+  }
+
+  /**
+   * Synthesized voice-like fallback: formant-filtered syllable pulses
+   * with a pitch contour, so a collision always has audible feedback
+   * even when TTS is unavailable or silently dropped. Subtitle bubbles
+   * carry the exact words.
+   */
+  private fallbackVoice(text: string, pitch = 1): void {
+    if (!this.ready || !this.ctx || !this.master) return;
+    this.fallbackVoiceCount += 1;
+    const syllables = Math.max(2, Math.min(9, [...text].filter((c) => !'，。！？、 '.includes(c)).length));
+    const base = 165 * pitch;
+    for (let i = 0; i < syllables; i++) {
+      const t0 = this.ctx.currentTime + i * 0.13;
+      const dur = 0.11;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      const contour = 1 + Math.sin((i / syllables) * Math.PI) * 0.22 - i * 0.012;
+      osc.frequency.setValueAtTime(base * contour, t0);
+      osc.frequency.exponentialRampToValueAtTime(base * contour * 0.88, t0 + dur);
+      const formant = this.ctx.createBiquadFilter();
+      formant.type = 'bandpass';
+      formant.frequency.value = 620 + (i % 3) * 260;
+      formant.Q.value = 1.6;
+      const formant2 = this.ctx.createBiquadFilter();
+      formant2.type = 'bandpass';
+      formant2.frequency.value = 1450 + (i % 2) * 420;
+      formant2.Q.value = 2.4;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(0.075, t0 + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(formant).connect(g);
+      osc.connect(formant2).connect(g);
+      g.connect(this.master);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.03);
+    }
+  }
+
+  /**
+   * Collision voices: victim scolds first, striker apologizes (queued
+   * by speechSynthesis itself, no timers). Throttled; subtitle lines
+   * are returned even when TTS falls back to synthesized voice.
    */
   collisionVoices(): { apology: string; victim: string } | null {
     if (this.settings.muted || typeof window === 'undefined') return null;
-    const synth = window.speechSynthesis;
-    if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return null;
     const now = performance.now();
     if (now - this.lastCollisionVoiceAt < 1100 || this.activeVoices >= 2) {
       return null;
     }
     this.lastCollisionVoiceAt = now;
     const lines = pickCollisionLines();
-    const speak = (text: string, pitch: number, rate: number, delayMs: number) => {
-      window.setTimeout(() => {
-        if (this.settings.muted || this.activeVoices >= 2) return;
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'zh-TW';
-        u.pitch = pitch;
-        u.rate = rate;
-        u.volume = Math.min(1, this.settings.volume + 0.15);
-        const zhVoice = synth
-          .getVoices()
-          .find((v) => v.lang.toLowerCase().startsWith('zh'));
-        if (zhVoice) u.voice = zhVoice;
-        this.activeVoices += 1;
-        const done = () => {
-          this.activeVoices = Math.max(0, this.activeVoices - 1);
-        };
-        u.onend = done;
-        u.onerror = done;
-        window.setTimeout(done, 4000); // safety if onend never fires
-        synth.speak(u);
-      }, delayMs);
-    };
-    // Victim reacts first (higher, faster), striker apologizes after.
-    speak(lines.victim, 1.25 + Math.random() * 0.35, 1.12 + Math.random() * 0.15, 0);
-    speak(lines.apology, 0.85 + Math.random() * 0.25, 1.0 + Math.random() * 0.12, 650);
+    const victimPitch = 1.25 + Math.random() * 0.35;
+    const apologyPitch = 0.85 + Math.random() * 0.25;
+    if (!this.speakLine(lines.victim, victimPitch, 1.12 + Math.random() * 0.15)) {
+      this.fallbackVoice(lines.victim, victimPitch);
+    }
+    if (!this.speakLine(lines.apology, apologyPitch, 1.0 + Math.random() * 0.12)) {
+      window.setTimeout(() => this.fallbackVoice(lines.apology, apologyPitch), 620);
+    }
     return lines;
   }
 
   /** Test/headless hook: collision voice throttle state. */
-  collisionVoiceState(): { activeVoices: number } {
-    return { activeVoices: this.activeVoices };
+  collisionVoiceState(): {
+    activeVoices: number; speechPrimed: boolean; primeAttempted: boolean;
+    fallbackVoiceCount: number; lastSpeechError: string | null;
+  } {
+    return {
+      activeVoices: this.activeVoices,
+      speechPrimed: this.speechPrimed,
+      primeAttempted: this.speechPrimeAttempted,
+      fallbackVoiceCount: this.fallbackVoiceCount,
+      lastSpeechError: this.lastSpeechError,
+    };
   }
 
   // ---- Train / lever ------------------------------------------------

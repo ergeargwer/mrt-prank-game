@@ -39,6 +39,7 @@ export interface HudCallbacks {
     initialVolume: number;
     onMutedChange: (muted: boolean) => void;
     onVolumeChange: (volume: number) => void;
+    onTestVoice?: () => void;
   };
 }
 export interface StationHudState {
@@ -189,7 +190,14 @@ export class HudOverlay {
         this.subtitlesEnabled = !this.subtitlesEnabled;
         renderSub();
       });
-      box.append(btn, slider, subBtn);
+      const voiceBtn = document.createElement('button');
+      voiceBtn.className = 'mini-sound voice-test';
+      voiceBtn.type = 'button';
+      voiceBtn.title = '語音測試（碰撞台詞發聲）';
+      voiceBtn.setAttribute('aria-label', '語音測試');
+      voiceBtn.textContent = '🗣';
+      voiceBtn.addEventListener('click', () => sound.onTestVoice?.());
+      box.append(btn, slider, subBtn, voiceBtn);
       this.root.appendChild(box);
     }
 

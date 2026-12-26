@@ -19,6 +19,15 @@ import {
   type GripAssignment,
 } from './GripPoints';
 import type { ExchangePlan, Rng } from '../game/Stations';
+import {
+  destinationWeights,
+  makeBehaviorProfile,
+  pickBehaviorVariant,
+  slotDestinationKind,
+  unlockedBehaviorCount,
+  type BehaviorProfile,
+  type DestinationKind,
+} from './BehaviorVariants';
 
 export const MAX_DYNAMIC_RAGDOLLS = 16;
 const RECOVERY_REST_SECONDS = 1.5;
@@ -104,6 +113,13 @@ interface ManagedPassenger {
   lastScoredPos: Vec3;
   hasScoredLaunch: boolean;
   flashTimer: number;
+  behavior: BehaviorProfile;
+  destination: DestinationKind;
+  unstableTimer: number;
+  unstableDuration: number;
+  restSeconds: number;
+  recoverSeconds: number;
+  sheepishSeconds: number;
 }
 
 const PART_KEYS: RagdollPartKey[] = [
@@ -236,6 +252,12 @@ export class PassengerManager {
   private byId = new Map<number, ManagedPassenger>();
   private physics: PhysicsWorld;
   private elapsedSec = 0;
+  private triggeredVariants = new Map<string, number>();
+  private destinationCounts = new Map<DestinationKind, number>();
+
+  private noteVariant(id: string): void {
+    this.triggeredVariants.set(id, (this.triggeredVariants.get(id) ?? 0) + 1);
+  }
 
   constructor(physics: PhysicsWorld) {
     this.physics = physics;
@@ -286,7 +308,7 @@ export class PassengerManager {
       assignments.map(() => true),
     );
     assignments.forEach((a, i) => {
-      this.createPassenger(a.poolId, a.slotIndex, a.pose, grips[i]);
+      this.createPassenger(a.poolId, a.slotIndex, a.pose, grips[i], undefined, undefined, a.destination);
     });
   }
 
@@ -299,57 +321,49 @@ export class PassengerManager {
     poolIds: number[],
     slotIndices: number[],
     rng: Rng,
-  ): Array<{ poolId: number; slotIndex: number; pose: PoseType }> {
-    const seatedSlots = slotIndices
-      .filter((i) => PASSENGER_SLOTS[i].pose === 'seated')
-      .sort(
-        (a, b) =>
-          Math.abs(PASSENGER_SLOTS[b].x) - Math.abs(PASSENGER_SLOTS[a].x),
-      );
-    const standingSlots = shuffled(
-      slotIndices.filter((i) => PASSENGER_SLOTS[i].pose !== 'seated'),
-      rng,
-    );
-    const byAgeDesc = [...poolIds].sort(
-      (a, b) =>
-        (araPassengerForIndex(b)?.ageYears ?? 0) -
-        (araPassengerForIndex(a)?.ageYears ?? 0),
-    );
-    const result: Array<{ poolId: number; slotIndex: number; pose: PoseType }> = [];
-    const seatedPeople = byAgeDesc
-      .filter(
-        (id) => id !== WIFE_POOL_ID && (araPassengerForIndex(id)?.canSit ?? false),
-      )
-      .slice(0, seatedSlots.length);
-    seatedSlots.forEach((slotIndex, i) => {
-      const poolId = seatedPeople[i];
-      if (poolId !== undefined) result.push({ poolId, slotIndex, pose: 'seated' });
-    });
-    const seatedSet = new Set(result.map((r) => r.poolId));
-    const usedSlots = new Set(result.map((r) => r.slotIndex));
-    const restPeople = shuffled(
-      poolIds.filter((id) => !seatedSet.has(id)),
-      rng,
-    );
-    const restSlots = [
-      ...standingSlots,
-      ...seatedSlots.filter((i) => !usedSlots.has(i)),
-    ];
-    restPeople.forEach((poolId, i) => {
-      const slotIndex = restSlots[i];
-      const slot = PASSENGER_SLOTS[slotIndex];
-      const pose: PoseType =
-        slot.pose === 'seated'
-          ? 'seated'
-          : poolId === WIFE_POOL_ID
-            ? 'grab'
-            : rng() < 0.55
-              ? 'grab'
-              : rng() < 0.65
-                ? 'phone'
-                : 'idle';
-      result.push({ poolId, slotIndex, pose });
-    });
+  ): Array<{ poolId: number; slotIndex: number; pose: PoseType; destination: DestinationKind }> {
+    // Preference-weighted greedy matching: elders/expectant passengers
+    // strongly prefer seats, students/tourists doors, office workers
+    // straps, etc. (BehaviorVariants.destinationWeights), with random
+    // jitter so boarding outcomes vary station to station. When seats
+    // are gone the same weights naturally spill people to standing.
+    const onboardEstimate = Math.max(poolIds.length, this.passengers.length + poolIds.length);
+    void onboardEstimate;
+    const pairs: Array<{ poolId: number; slotIndex: number; score: number }> = [];
+    for (const poolId of poolIds) {
+      const spec = araPassengerForIndex(poolId);
+      const weights = destinationWeights({
+        ageYears: spec?.ageYears ?? 35,
+        label: spec?.label ?? '',
+        canSit: spec?.canSit ?? true,
+        isWife: poolId === WIFE_POOL_ID,
+      });
+      for (const slotIndex of slotIndices) {
+        const kind = slotDestinationKind(PASSENGER_SLOTS[slotIndex]);
+        const jitter = 0.55 + rng() * 0.9;
+        pairs.push({ poolId, slotIndex, score: weights[kind] * jitter + rng() * 0.35 });
+      }
+    }
+    pairs.sort((a, b) => b.score - a.score);
+    const usedPeople = new Set<number>();
+    const usedSlots = new Set<number>();
+    const result: Array<{ poolId: number; slotIndex: number; pose: PoseType; destination: DestinationKind }> = [];
+    for (const pair of pairs) {
+      if (usedPeople.has(pair.poolId) || usedSlots.has(pair.slotIndex)) continue;
+      usedPeople.add(pair.poolId);
+      usedSlots.add(pair.slotIndex);
+      const slot = PASSENGER_SLOTS[pair.slotIndex];
+      const destination = slotDestinationKind(slot);
+      let pose: PoseType;
+      if (destination === 'seated') pose = 'seated';
+      else if (pair.poolId === WIFE_POOL_ID) pose = 'grab';
+      else if (destination === 'strap' || destination === 'pole') pose = rng() < 0.82 ? 'grab' : 'phone';
+      else if (destination === 'door') pose = rng() < 0.42 ? 'phone' : rng() < 0.62 ? 'idle' : 'grab';
+      else if (destination === 'aisle') pose = rng() < 0.58 ? 'phone' : 'idle';
+      else pose = rng() < 0.45 ? 'idle' : rng() < 0.7 ? 'grab' : 'phone';
+      result.push({ poolId: pair.poolId, slotIndex: pair.slotIndex, pose, destination });
+      if (result.length >= poolIds.length) break;
+    }
     return result;
   }
 
@@ -360,6 +374,8 @@ export class PassengerManager {
     grip: GripAssignment | null,
     startPos?: Vec3,
     startYaw?: number,
+    destination: DestinationKind = slotDestinationKind(PASSENGER_SLOTS[slotIndex]),
+    behavior?: BehaviorProfile,
   ): ManagedPassenger {
     const slot = PASSENGER_SLOTS[slotIndex];
     const araPassenger = araPassengerForIndex(poolId);
@@ -384,6 +400,12 @@ export class PassengerManager {
       rig.partSpecs,
       rig.jointSpecs,
     );
+    const onboardEstimate = Math.min(40, this.passengers.length + 1);
+    const profile = behavior ?? makeBehaviorProfile(poolId, Math.max(18, onboardEstimate), pose);
+    rig.setBehavior(profile);
+    this.noteVariant(profile.boarding.id);
+    this.noteVariant(profile.idle.id);
+    this.destinationCounts.set(destination, (this.destinationCounts.get(destination) ?? 0) + 1);
     const managed: ManagedPassenger = {
       id: slotIndex,
       poolId,
@@ -409,6 +431,13 @@ export class PassengerManager {
       lastScoredPos: { x: slot.x, y: 0.9, z: slot.z },
       hasScoredLaunch: false,
       flashTimer: 0,
+      behavior: profile,
+      destination,
+      unstableTimer: 0,
+      unstableDuration: 0,
+      restSeconds: RECOVERY_REST_SECONDS,
+      recoverSeconds: RECOVERY_LERP_SECONDS,
+      sheepishSeconds: SHEEPISH_SECONDS,
     };
     this.passengers.push(managed);
     this.byId.set(poolId, managed);
@@ -435,11 +464,19 @@ export class PassengerManager {
     atPos?: Vec3,
     atYaw?: number,
   ): ManagedPassenger {
-    const { poolId, id: slotIndex, rideStations, relocated } = p;
+    const { poolId, id: slotIndex, rideStations, relocated, behavior, destination } = p;
+    const refreshed: BehaviorProfile = {
+      ...behavior,
+      idle: pickBehaviorVariant(
+        pose === 'seated' ? 'seated' : 'standing',
+        Math.max(18, this.passengers.length),
+        poolId * 19 + Math.floor(this.elapsedSec),
+      ),
+    };
     const pos = atPos ? { ...atPos } : { ...p.rig.homePos };
     const yaw = atYaw ?? p.rig.homeYaw;
     this.removePassenger(p);
-    const next = this.createPassenger(poolId, slotIndex, pose, grip, pos, yaw);
+    const next = this.createPassenger(poolId, slotIndex, pose, grip, pos, yaw, destination, refreshed);
     next.rideStations = rideStations;
     next.relocated = relocated;
     return next;
@@ -541,11 +578,13 @@ export class PassengerManager {
         null,
         start,
         0,
+        a.destination,
       );
+      this.noteVariant(p.behavior.walking.id);
       p.state = 'walking';
       p.walk = {
         kind: 'board',
-        delay: 0.9 + i * 0.38,
+        delay: 0.55 + i * (0.24 + rng() * 0.3) + (p.behavior.boarding.tempo < 0.9 ? 0.35 : 0),
         phase: rng() * Math.PI * 2,
         finalPose: a.pose,
         finalGrip: grips[i],
@@ -577,7 +616,7 @@ export class PassengerManager {
     const dx = target.x - pos.x;
     const dz = target.z - pos.z;
     const dist = Math.hypot(dx, dz);
-    const step = WALK_SPEED * dt;
+    const step = WALK_SPEED * p.behavior.walking.tempo * dt;
     let next: Vec3;
     let yaw = p.rig.homeYaw;
     if (dist <= step) {
@@ -625,6 +664,8 @@ export class PassengerManager {
     stability: number;
     scoreMultiplier: number;
     state: PassengerState;
+    destination: DestinationKind;
+    behaviorIds: Record<string, string>;
   }> {
     return this.passengers.map((p) => ({
       id: p.id,
@@ -634,6 +675,16 @@ export class PassengerManager {
       stability: p.stability,
       scoreMultiplier: p.scoreMultiplier,
       state: p.state,
+      destination: p.destination,
+      behaviorIds: {
+        boarding: p.behavior.boarding.id,
+        idle: p.behavior.idle.id,
+        walking: p.behavior.walking.id,
+        unstable: p.behavior.unstable.id,
+        getUp: p.behavior.getUp.id,
+        sheepish: p.behavior.sheepish.id,
+        collision: p.behavior.collision.id,
+      },
     }));
   }
 
@@ -643,6 +694,47 @@ export class PassengerManager {
 
   getQueuedCount(): number {
     return this.passengers.filter((p) => p.state === 'queued').length;
+  }
+
+  /** Behaviour distribution snapshot (headless verification / HUD dev). */
+  getBehaviorStats(): {
+    onboard: number;
+    unlockedVariants: number;
+    activeVariantKinds: number;
+    destinations: Record<string, number>;
+    triggeredVariantKinds: number;
+    triggered: Record<string, number>;
+  } {
+    const destinations: Record<string, number> = {};
+    const active = new Set<string>();
+    for (const p of this.passengers) {
+      destinations[p.destination] = (destinations[p.destination] ?? 0) + 1;
+      for (const v of Object.values(p.behavior)) active.add(v.id);
+    }
+    return {
+      onboard: this.passengers.length,
+      unlockedVariants: unlockedBehaviorCount(this.passengers.length),
+      activeVariantKinds: active.size,
+      destinations,
+      triggeredVariantKinds: this.triggeredVariants.size,
+      triggered: Object.fromEntries(this.triggeredVariants),
+    };
+  }
+
+  private triggerUnstable(p: ManagedPassenger, strength = 1): void {
+    if (p.state !== 'standing' || p.pose === 'seated') return;
+    p.behavior = {
+      ...p.behavior,
+      unstable: pickBehaviorVariant(
+        'unstable',
+        Math.max(18, this.passengers.length),
+        p.poolId * 23 + Math.floor(this.elapsedSec * 10),
+      ),
+    };
+    p.rig.setBehavior(p.behavior);
+    p.unstableDuration = (0.65 + Math.random() * 0.75) * Math.min(1.5, strength);
+    p.unstableTimer = p.unstableDuration;
+    this.noteVariant(p.behavior.unstable.id);
   }
 
   /**
@@ -663,7 +755,13 @@ export class PassengerManager {
 
     for (const p of standing) {
       const effectiveThreshold = p.stability * (0.85 + Math.random() * 0.28);
-      if (forceRatio < effectiveThreshold) continue;
+      if (forceRatio < effectiveThreshold) {
+        // Near-miss: stagger / brace / windmill instead of falling.
+        if (forceRatio > effectiveThreshold * 0.52 && Math.random() < 0.72) {
+          this.triggerUnstable(p, forceRatio / Math.max(0.1, effectiveThreshold));
+        }
+        continue;
+      }
 
       const excess = Math.max(0.25, forceRatio - effectiveThreshold * 0.55);
       const massFactor = 65 / p.massKg;
@@ -692,6 +790,19 @@ export class PassengerManager {
     chainDepth: number,
   ): void {
     p.chainDepth = chainDepth;
+    p.unstableTimer = 0;
+    p.behavior = {
+      ...p.behavior,
+      getUp: pickBehaviorVariant('getUp', Math.max(18, this.passengers.length), p.poolId * 29 + Math.floor(this.elapsedSec * 10)),
+      sheepish: pickBehaviorVariant('sheepish', Math.max(18, this.passengers.length), p.poolId * 31 + Math.floor(this.elapsedSec * 10)),
+      collision: pickBehaviorVariant('collision', Math.max(18, this.passengers.length), p.poolId * 37 + Math.floor(this.elapsedSec * 10)),
+    };
+    p.rig.setBehavior(p.behavior);
+    const sitLonger = p.behavior.getUp.label.includes('坐地緩一下') ? 1.15 : 0;
+    p.restSeconds = (RECOVERY_REST_SECONDS + sitLonger) / p.behavior.getUp.tempo;
+    p.recoverSeconds = RECOVERY_LERP_SECONDS / Math.max(0.55, p.behavior.getUp.tempo);
+    p.sheepishSeconds = SHEEPISH_SECONDS * (0.75 + p.behavior.sheepish.amplitude * 0.45);
+    this.noteVariant(p.behavior.getUp.id);
     p.restTimer = 0;
     p.hasScoredLaunch = false;
     p.flashTimer = chainDepth > 0 ? 0.35 : 0;
@@ -750,10 +861,19 @@ export class PassengerManager {
       }
 
       if (p.state === 'standing') {
-        p.rig.applyStandingAnimation(this.elapsedSec, trainSwayZ, strapAngle);
-        const transforms = p.rig.getBoneWorldTransforms();
-        p.rig.syncVisualsToTransforms(transforms);
-        this.physics.updateKinematicParts(p.handle, transforms, dt);
+        if (p.unstableTimer > 0) {
+          p.unstableTimer = Math.max(0, p.unstableTimer - dt);
+          const progress = 1 - p.unstableTimer / Math.max(0.01, p.unstableDuration);
+          p.rig.applyUnstableAnimation(this.elapsedSec, progress, strapAngle);
+          const transforms = p.rig.getBoneWorldTransforms();
+          p.rig.syncUnstable(transforms, progress);
+          this.physics.updateKinematicParts(p.handle, transforms, dt);
+        } else {
+          p.rig.applyStandingAnimation(this.elapsedSec, trainSwayZ, strapAngle);
+          const transforms = p.rig.getBoneWorldTransforms();
+          p.rig.syncVisualsToTransforms(transforms);
+          this.physics.updateKinematicParts(p.handle, transforms, dt);
+        }
       } else if (p.state === 'queued') {
         // Stagger wobble while waiting for a physics ragdoll slot
         p.rig.applyStandingAnimation(this.elapsedSec * 2.4, trainSwayZ + Math.sin(this.elapsedSec * 24) * 0.6, strapAngle);
@@ -767,7 +887,7 @@ export class PassengerManager {
         const targets = p.rig.getBoneWorldTransforms();
         p.rig.lerpVisualsToward(targets, alpha);
 
-        if (p.recoverTimer >= RECOVERY_LERP_SECONDS) {
+        if (p.recoverTimer >= p.recoverSeconds) {
           // Up again — sheepishly grab the nearest handhold where they
           // landed instead of returning to the original slot.
           const spot = p.pendingRecovery;
@@ -777,6 +897,8 @@ export class PassengerManager {
             next.relocated = true;
             next.state = 'sheepish';
             next.sheepishTimer = 0;
+            next.sheepishSeconds = p.sheepishSeconds;
+            this.noteVariant(next.behavior.sheepish.id);
             next.pendingRecovery = null;
             const t2 = next.rig.getBoneWorldTransforms();
             next.rig.syncVisualsToTransforms(t2);
@@ -791,12 +913,12 @@ export class PassengerManager {
         // 悻悻然: head bowed, brushing clothes, one hand already on
         // the nearest handhold (grip IK), then settle into standing.
         p.sheepishTimer += dt;
-        const progress = Math.min(1, p.sheepishTimer / SHEEPISH_SECONDS);
+        const progress = Math.min(1, p.sheepishTimer / p.sheepishSeconds);
         p.rig.applySheepishAnimation(this.elapsedSec, progress, strapAngle);
         const transforms = p.rig.getBoneWorldTransforms();
         p.rig.syncSheepish(transforms, progress);
         this.physics.updateKinematicParts(p.handle, transforms, dt);
-        if (p.sheepishTimer >= SHEEPISH_SECONDS) p.state = 'standing';
+        if (p.sheepishTimer >= p.sheepishSeconds) p.state = 'standing';
       }
     }
   }
@@ -826,6 +948,9 @@ export class PassengerManager {
           impactSpeed: c.impactSpeed,
           worldPos: { x: vp.x, y: 1.55, z: vp.z },
         });
+        this.noteVariant(victim.behavior.collision.id);
+        this.noteVariant(striker.behavior.collision.id);
+        if (victim.state === 'standing') this.triggerUnstable(victim, Math.min(1.6, c.impactSpeed / 2));
       }
       if (victim.state !== 'standing') continue;
       // Gripping / seated passengers also resist being bowled over by a
@@ -894,7 +1019,7 @@ export class PassengerManager {
       // Check resting state on floor/seats for 1.5s recovery
       if (speed < 0.35 && torsoPos.y < 1.05) {
         p.restTimer += dt;
-        if (p.restTimer >= RECOVERY_REST_SECONDS) {
+        if (p.restTimer >= p.restSeconds) {
           // If knocked down without flying far, award a base knockdown score
           if (!p.hasScoredLaunch) {
             const chainMultiplier = p.chainDepth > 0 ? 2 : 1;

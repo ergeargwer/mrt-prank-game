@@ -7,6 +7,7 @@ import type { RagdollPartKey, Transform, Vec3 } from '../types';
 import { strapGripPointAtAngle, type GripAssignment } from './GripPoints';
 import { solveArmIk } from './armIk';
 import { POOL3_META } from './pool3Meta';
+import type { BehaviorProfile } from './BehaviorVariants';
 
 /**
  * Ara passengers: Ara 3D Gen models (MakeHuman CC0), optimized with
@@ -152,6 +153,11 @@ export function preloadAraModel(modelFile: string): void {
 
 const PART_KEYS = Object.keys(ARA_BONE_MAP) as RagdollPartKey[];
 
+function forwardAxis(yaw: number): THREE.Vector3 {
+  return new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+}
+function upAxis(): THREE.Vector3 { return new THREE.Vector3(0, 1, 0); }
+
 export class AraVisual {
   readonly group = new THREE.Group();
   /** True once the GLB has loaded and replaced the capsule fallback meshes. */
@@ -171,6 +177,7 @@ export class AraVisual {
   private palmWorldPos: THREE.Vector3 | null = null;
   /** Group Y offset so seated hips rest on the bench (0 standing). */
   private poseOffsetY = 0;
+  private behavior: BehaviorProfile | null = null;
 
   // Ragdoll reference pose captured at knockdown.
   private refSegmentQuat = new Map<RagdollPartKey, THREE.Quaternion>();
@@ -234,6 +241,8 @@ export class AraVisual {
         modelCache.delete(this.modelFile);
       });
   }
+
+  setBehavior(behavior: BehaviorProfile): void { this.behavior = behavior; }
 
   private setupModel(model: THREE.Group, animations: THREE.AnimationClip[]): void {
     model.traverse((obj) => {
@@ -382,8 +391,63 @@ export class AraVisual {
     this.rotateBoneWorld('LeftForeArm', right, -0.85 - Math.abs(brush) * 0.45);
     this.rotateBoneWorld('RightArm', right, -0.55 - brush);
     this.rotateBoneWorld('RightForeArm', right, -0.85 - Math.abs(brush) * 0.45);
+    // Sheepish gesture variants on top of the brushing base.
+    const sv = this.behavior?.sheepish;
+    const gesture = sv ? (Number(sv.id.split('-')[1]) - 1) % 10 : 0;
+    if (gesture === 2) this.rotateBoneWorld('Head', up, 0.8 * fade); // glare at driver
+    if (gesture === 3) this.rotateBoneWorld('Head', up, Math.sin(timeSec * 7) * 0.3 * fade);
+    if (gesture === 1 || gesture === 6) {
+      this.rotateBoneWorld('RightArm', right, -1.7 * fade);
+      this.rotateBoneWorld('RightForeArm', right, -0.5 * fade);
+    }
+    if (gesture === 5) {
+      this.rotateBoneWorld('LeftArm', forwardAxis(yaw), -0.8 * fade);
+      this.rotateBoneWorld('RightArm', forwardAxis(yaw), 0.8 * fade);
+    }
+    if (gesture === 9) {
+      this.rotateBoneWorld('LeftForeArm', right, -0.7 * fade);
+      this.rotateBoneWorld('RightForeArm', right, -0.7 * fade);
+      this.rotateBoneWorld('Head', right, 0.2 * fade);
+    }
     this.solveGripIk(strapAngle);
     this.captureStandingPose();
+  }
+
+  /** Unstable-but-standing reaction overlay (did not fall). */
+  updateUnstable(timeSec: number, progress: number, strapAngle = 0): void {
+    if (!this.ready) return;
+    this.updateStanding(timeSec, 0, strapAngle);
+    const uv = this.behavior?.unstable;
+    const reaction = uv ? Math.floor((Number(uv.id.split('-')[1]) - 1) / 2) % 10 : 0;
+    const side = uv?.side ?? 1;
+    const env = Math.sin(Math.min(1, progress) * Math.PI) * (uv?.amplitude ?? 1);
+    const yaw = this.homeYaw;
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const forward = forwardAxis(yaw);
+    this.group.position.x = this.homePos.x + side * 0.07 * env;
+    this.group.position.y = this.homePos.y + this.poseOffsetY - (reaction === 4 ? 0.2 * env : 0);
+    this.rotateBoneWorld('Spine1', forward, side * 0.2 * env);
+    this.rotateBoneWorld('Spine1', right, (reaction === 4 ? 0.38 : 0.12) * env);
+    this.rotateBoneWorld('Head', forward, -side * 0.16 * env);
+    if (reaction === 1 || reaction === 7) {
+      const flap = Math.sin(timeSec * 16) * 0.65 * env;
+      this.rotateBoneWorld('LeftArm', forward, -1.05 * env);
+      this.rotateBoneWorld('RightArm', forward, 1.05 * env);
+      this.rotateBoneWorld('LeftArm', right, flap);
+      this.rotateBoneWorld('RightArm', right, -flap);
+    } else if (reaction === 2 || reaction === 8 || reaction === 3) {
+      const arm = side < 0 ? 'LeftArm' : 'RightArm';
+      this.rotateBoneWorld(arm, forward, side * 0.95 * env);
+      this.rotateBoneWorld(arm, right, -0.45 * env);
+    }
+    if (reaction !== 9) {
+      const step = Math.sin(progress * Math.PI * 4) * 0.32 * env;
+      this.rotateBoneWorld('LeftUpLeg', right, -step);
+      this.rotateBoneWorld('RightUpLeg', right, step);
+      this.rotateBoneWorld('LeftLeg', right, Math.max(0, step) * 0.8);
+      this.rotateBoneWorld('RightLeg', right, Math.max(0, -step) * 0.8);
+    }
+    this.solveGripIk(strapAngle);
   }
 
   /** Move the home slot (boarding/alighting walk drives this). */
@@ -434,22 +498,25 @@ export class AraVisual {
     this.group.updateMatrixWorld(true);
     const yaw = this.homeYaw;
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-    const swing = Math.sin(phase);
-    const swingOpp = Math.sin(phase + Math.PI);
+    const wv = this.behavior?.walking;
+    const amp = wv?.amplitude ?? 1;
+    const swing = Math.sin(phase * (wv?.tempo ?? 1));
+    const swingOpp = Math.sin(phase * (wv?.tempo ?? 1) + Math.PI);
     // Legs: thigh swing + knee bend while the leg swings forward.
-    this.rotateBoneWorld('LeftUpLeg', right, -swing * 0.55);
+    this.rotateBoneWorld('LeftUpLeg', right, -swing * 0.55 * amp);
     this.rotateBoneWorld('LeftLeg', right, Math.max(0, -swingOpp) * 0.7 + 0.06);
     this.rotateBoneWorld('LeftFoot', right, swing * 0.18);
-    this.rotateBoneWorld('RightUpLeg', right, -swingOpp * 0.55);
+    this.rotateBoneWorld('RightUpLeg', right, -swingOpp * 0.55 * amp);
     this.rotateBoneWorld('RightLeg', right, Math.max(0, -swing) * 0.7 + 0.06);
     this.rotateBoneWorld('RightFoot', right, swingOpp * 0.18);
     // Arms counter-swing (smaller than legs; bags keep it subtle).
-    this.rotateBoneWorld('LeftArm', right, -swingOpp * 0.32);
+    this.rotateBoneWorld('LeftArm', right, -swingOpp * 0.32 * amp);
     this.rotateBoneWorld('LeftForeArm', right, -0.25 - Math.max(0, swingOpp) * 0.2);
-    this.rotateBoneWorld('RightArm', right, -swing * 0.32);
+    this.rotateBoneWorld('RightArm', right, -swing * 0.32 * amp);
     this.rotateBoneWorld('RightForeArm', right, -0.25 - Math.max(0, swing) * 0.2);
     this.rotateBoneWorld('Spine1', right, 0.07);
-    this.rotateBoneWorld('Head', right, -0.04);
+    this.rotateBoneWorld('Head', right, -0.04 + (wv?.headPitch ?? 0) * 0.7);
+    this.rotateBoneWorld('Head', upAxis(), Math.sin(timeSec * 0.8 + (wv?.phase ?? 0)) * (wv?.headYaw ?? 0));
   }
 
   /** Rotate a bone by `angle` about a world axis (parents first). */
@@ -475,7 +542,7 @@ export class AraVisual {
    * seated/phone pose exactly.
    */
   private applyPoseOverlay(timeSec: number, trainSwayZ: number): void {
-    if (this.pose !== 'seated' && this.pose !== 'phone') return;
+    // All poses get the behaviour overlay; seated/phone add base folds.
     for (const name of [
       'Spine1', 'Head',
       'LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm',
@@ -492,8 +559,61 @@ export class AraVisual {
     const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
     const up = new THREE.Vector3(0, 1, 0);
     const variant = Math.abs(this.variantSeed) % 3;
+    const seatedBv = this.behavior?.idle;
     const breathe = Math.sin(timeSec * 1.9 + this.variantSeed) * 0.015;
 
+    const bv = this.behavior?.idle;
+    if (this.pose !== 'seated' && this.pose !== 'phone') {
+      if (!bv) return;
+      const bt = timeSec * bv.tempo + bv.phase;
+      this.rotateBoneWorld('Spine1', forward, bv.torsoLean + Math.sin(bt * 0.9) * 0.02 * bv.amplitude);
+      this.rotateBoneWorld('Head', right, bv.headPitch * 0.55 + Math.sin(bt * 1.7) * 0.035 * bv.amplitude);
+      this.rotateBoneWorld('Head', up, Math.sin(bt * 0.63) * bv.headYaw);
+      if (this.pose === 'idle') {
+        const gesture = Math.sin(bt * 2.3) * 0.16 * bv.amplitude;
+        switch (bv.armMode) {
+          case 1:
+            this.rotateBoneWorld('LeftArm', right, -0.42);
+            this.rotateBoneWorld('LeftArm', up, -0.55);
+            this.rotateBoneWorld('LeftForeArm', right, -1.5);
+            this.rotateBoneWorld('RightArm', right, -0.42);
+            this.rotateBoneWorld('RightArm', up, 0.55);
+            this.rotateBoneWorld('RightForeArm', right, -1.35);
+            break;
+          case 2:
+            this.rotateBoneWorld('LeftArm', forward, -0.55);
+            this.rotateBoneWorld('LeftForeArm', right, -0.8);
+            this.rotateBoneWorld('RightArm', forward, 0.55);
+            this.rotateBoneWorld('RightForeArm', right, -0.8);
+            break;
+          case 3:
+            this.rotateBoneWorld('LeftArm', right, 0.18);
+            this.rotateBoneWorld('RightArm', right, gesture);
+            break;
+          case 4:
+            this.rotateBoneWorld('LeftArm', right, -0.35 + gesture);
+            this.rotateBoneWorld('LeftForeArm', right, -0.65);
+            this.rotateBoneWorld('RightArm', right, -0.35 - gesture);
+            this.rotateBoneWorld('RightForeArm', right, -0.65);
+            break;
+          case 5:
+            this.rotateBoneWorld('LeftArm', right, -0.34);
+            this.rotateBoneWorld('LeftForeArm', right, -0.72);
+            this.rotateBoneWorld('RightArm', right, -0.34);
+            this.rotateBoneWorld('RightForeArm', right, -0.72);
+            break;
+          default:
+            this.rotateBoneWorld('LeftArm', right, gesture * 0.5);
+            this.rotateBoneWorld('RightArm', right, -gesture * 0.5);
+        }
+        const stance = [0.04, 0.13, 0.02, 0.08, 0.17][bv.legMode];
+        this.rotateBoneWorld('LeftUpLeg', forward, -stance);
+        this.rotateBoneWorld('RightUpLeg', forward, stance);
+        if (bv.legMode === 2) this.rotateBoneWorld('LeftLeg', right, 0.2);
+        if (bv.legMode === 1) this.rotateBoneWorld('RightLeg', right, 0.16);
+      }
+      return;
+    }
     if (this.pose === 'phone') {
       // Head bowed over the phone, both forearms raised in front; the
       // grip IK afterwards overrides the gripping arm onto its ring.
@@ -507,6 +627,10 @@ export class AraVisual {
     }
 
     // Seated: thighs forward horizontal, calves hanging down, feet flat.
+    if (seatedBv) {
+      this.rotateBoneWorld('Head', up, Math.sin(timeSec * 0.6 * seatedBv.tempo + seatedBv.phase) * seatedBv.headYaw);
+      this.rotateBoneWorld('Spine1', forward, seatedBv.torsoLean);
+    }
     this.rotateBoneWorld('Spine1', right, 0.06 + breathe);
     this.rotateBoneWorld('Spine1', forward, trainSwayZ * 0.1);
     for (const side of ['Left', 'Right'] as const) {
