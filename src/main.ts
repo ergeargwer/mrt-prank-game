@@ -475,13 +475,17 @@ async function bootstrap() {
         // Falling passenger bumped someone: apology + scolding voices
         // with subtitle bubbles (throttled inside SoundEngine).
         if (collisionEvents.length > 0) {
-          const lines = sound.collisionVoices();
+          const ev0 = collisionEvents[0];
+          const lines = sound.collisionVoices({
+            victim: { label: ev0.victimLabel, ageYears: ev0.victimAgeYears },
+            striker: { label: ev0.strikerLabel, ageYears: ev0.strikerAgeYears },
+          });
           if (lines) {
-            const ev = collisionEvents[0];
+            const ev = ev0;
             const screen = projectToScreen(ev.worldPos);
-            hud.spawnSpeechBubble(screen.x, screen.y, lines.victim, 'victim');
+            hud.spawnSpeechBubble(screen.x, screen.y, lines.victim, 'victim', lines.victimTranslation);
             window.setTimeout(
-              () => hud.spawnSpeechBubble(screen.x - 46, screen.y + 34, lines.apology, 'apology'),
+              () => hud.spawnSpeechBubble(screen.x - 46, screen.y + 34, lines.apology, 'apology', lines.apologyTranslation),
               650,
             );
           }

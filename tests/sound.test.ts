@@ -7,6 +7,7 @@ import {
   SoundEngine,
   parseSoundSettings,
   pickVoiceClip,
+  voiceLangWeights,
   pickZhVoice,
   VOICE_CLIPS,
   rumbleGainForSpeed,
@@ -21,10 +22,11 @@ describe('procedural MRT sound', () => {
   });
 
   it('VoAI voice clip catalog covers all categories', () => {
-    expect(VOICE_CLIPS.hit.length).toBe(8);
-    expect(VOICE_CLIPS.sorry.length).toBe(6);
-    expect(VOICE_CLIPS.scream.length).toBe(6);
-    expect(VOICE_CLIPS.sheepish.length).toBe(6);
+    // Mandarin 8/6/6/6 + multilingual (taigi/en/ko) additions
+    expect(VOICE_CLIPS.hit.length).toBe(23);
+    expect(VOICE_CLIPS.sorry.length).toBe(15);
+    expect(VOICE_CLIPS.scream.length).toBe(8);
+    expect(VOICE_CLIPS.sheepish.length).toBe(8);
     expect(VOICE_CLIPS.announce.length).toBe(4);
     expect(VOICE_CLIPS.notice.length).toBe(2);
     for (const clips of Object.values(VOICE_CLIPS)) {
@@ -35,6 +37,36 @@ describe('procedural MRT sound', () => {
     }
     expect(pickVoiceClip('hit', () => 0)?.file).toBe('hit-01.mp3');
     expect(pickVoiceClip('nope')).toBeNull();
+  });
+
+  it('multilingual clips: taigi/en/ko present with translations', () => {
+    const all = Object.values(VOICE_CLIPS).flat();
+    for (const lang of ['taigi', 'en', 'ko'] as const) {
+      const clips = all.filter((c) => c.lang === lang);
+      expect(clips.length).toBeGreaterThanOrEqual(8);
+      for (const c of clips) {
+        expect(c.file.startsWith(`${lang}/`)).toBe(true);
+        expect(c.translation?.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('voice language weights follow passenger type', () => {
+    expect(voiceLangWeights()).toEqual({ zh: 55, taigi: 25, en: 10, ko: 10 });
+    const tourist = voiceLangWeights({ label: '觀光客女', ageYears: 30 });
+    expect(tourist.en + tourist.ko).toBeGreaterThan(tourist.zh);
+    const elder = voiceLangWeights({ label: '年長男', ageYears: 72 });
+    expect(elder.taigi).toBeGreaterThan(elder.zh);
+    // Weighted pick respects hint at distribution level (seeded rng)
+    let seed = 42;
+    const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    const langs = new Map<string, number>();
+    for (let i = 0; i < 2000; i++) {
+      const c = pickVoiceClip('hit', rng, { label: '觀光客男', ageYears: 35 });
+      langs.set(c?.lang ?? 'zh', (langs.get(c?.lang ?? 'zh') ?? 0) + 1);
+    }
+    expect((langs.get('en') ?? 0) + (langs.get('ko') ?? 0))
+      .toBeGreaterThan(langs.get('zh') ?? 0);
   });
 
   it('arrival jingle is an original short phrase', () => {

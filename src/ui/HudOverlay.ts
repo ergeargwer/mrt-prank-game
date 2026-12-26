@@ -380,11 +380,20 @@ export class HudOverlay {
   }
 
   /** Speech bubble at a screen position (collision apology/scolding). */
-  spawnSpeechBubble(screenX: number, screenY: number, text: string, kind: 'apology' | 'victim'): void {
+  spawnSpeechBubble(
+    screenX: number, screenY: number, text: string,
+    kind: 'apology' | 'victim', translation?: string,
+  ): void {
     if (!this.subtitlesEnabled) return;
     const el = document.createElement('div');
     el.className = `speech-bubble ${kind}`;
     el.textContent = text;
+    if (translation) {
+      const sub = document.createElement('div');
+      sub.className = 'speech-bubble-translation';
+      sub.textContent = translation;
+      el.appendChild(sub);
+    }
     el.style.left = `${screenX}px`;
     el.style.top = `${screenY}px`;
     this.floatingLayer.appendChild(el);

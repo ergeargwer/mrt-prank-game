@@ -135,13 +135,42 @@ export function pickCollisionLines(rng: () => number = Math.random): {
 }
 
 /**
- * Pre-generated VoAI voice clips (2026-12-27, Taiwan-accent TTS,
- * public/audio/voices/, manifest.json there). Collision/scream/
+ * Pre-generated voice clips (2026-12-27 Mandarin VoAI; multilingual
+ * pack: Taigi via VoAI Mosa model, English via VoAI 英文 style +
+ * Gemini TTS, Korean via Gemini TTS — VoAI has no Korean voices).
+ * Files in public/audio/voices/ (+ taigi/ en/ ko/), manifest there.
+ * Collision/scream/
  * sheepish lines prefer these clips; SpeechSynthesis is the fallback
  * when a clip cannot load. Announce clips are staged only (not
  * auto-played) pending announcement-audio licensing.
  */
-export interface VoiceClip { file: string; text: string }
+export type VoiceLang = 'zh' | 'taigi' | 'en' | 'ko';
+export interface VoiceClip {
+  file: string;
+  text: string;
+  /** Defaults to Mandarin (zh) for the original 32 clips. */
+  lang?: VoiceLang;
+  /** Mandarin translation shown as small subtitle text. */
+  translation?: string;
+}
+/** Passenger type hint for voice-language preference. */
+export interface VoiceHint { label?: string; ageYears?: number }
+
+/**
+ * Language mix for collision voices: Mandarin-led, Taigi next,
+ * English/Korean tourists occasional. Tourist passengers lean
+ * en/ko; elders lean Taigi.
+ */
+export function voiceLangWeights(
+  hint?: VoiceHint,
+): Record<VoiceLang, number> {
+  const label = hint?.label ?? '';
+  if (/觀光/.test(label)) return { zh: 25, taigi: 15, en: 30, ko: 30 };
+  if ((hint?.ageYears ?? 0) >= 60 || /年長|長輩|elder/.test(label)) {
+    return { zh: 35, taigi: 55, en: 5, ko: 5 };
+  }
+  return { zh: 55, taigi: 25, en: 10, ko: 10 };
+}
 export const VOICE_CLIPS: Record<string, readonly VoiceClip[]> = {
   hit: [
     { file: 'hit-01.mp3', text: '你撞到我了啦！' },
@@ -152,6 +181,21 @@ export const VOICE_CLIPS: Record<string, readonly VoiceClip[]> = {
     { file: 'hit-06.mp3', text: '先生，你撞到人了！' },
     { file: 'hit-07.mp3', text: '我的包包被你壓到了啦！' },
     { file: 'hit-08.mp3', text: '吼，怎麼開車的啦！' },
+    { file: 'taigi/hit-01.mp3', text: '你撞著我啦！', lang: 'taigi', translation: '你撞到我了！' },
+    { file: 'taigi/hit-02.mp3', text: '哎喲，痛死人！', lang: 'taigi', translation: '哎喲，好痛啊！' },
+    { file: 'taigi/hit-03.mp3', text: '細膩一點啦！', lang: 'taigi', translation: '小心一點啦！' },
+    { file: 'taigi/hit-04.mp3', text: '你踏著我的跤啦！', lang: 'taigi', translation: '你踩到我的腳了！' },
+    { file: 'taigi/hit-05.mp3', text: '我的骨頭欲散去啦！', lang: 'taigi', translation: '我的骨頭都要散了！' },
+    { file: 'en/hit-01.mp3', text: 'Hey, watch it!', lang: 'en', translation: '嘿，小心點！' },
+    { file: 'en/hit-02.mp3', text: 'Ow! You stepped on my foot!', lang: 'en', translation: '哎喲！你踩到我的腳了！' },
+    { file: 'en/hit-03.mp3', text: 'Hey, careful!', lang: 'en', translation: '嘿，小心！' },
+    { file: 'en/hit-04.mp3', text: 'Whoa, easy there!', lang: 'en', translation: '哇，慢一點！' },
+    { file: 'en/hit-05.mp3', text: 'My bag! Watch out!', lang: 'en', translation: '我的包包！小心！' },
+    { file: 'ko/hit-01.mp3', text: '아이고! 조심하세요!', lang: 'ko', translation: '哎喲！小心一點！' },
+    { file: 'ko/hit-02.mp3', text: '아야! 발 밟았어요!', lang: 'ko', translation: '哎呀！踩到我的腳了！' },
+    { file: 'ko/hit-03.mp3', text: '어머, 깜짝이야!', lang: 'ko', translation: '哎呀，嚇我一跳！' },
+    { file: 'ko/hit-04.mp3', text: '저기요, 조심 좀 하세요!', lang: 'ko', translation: '那個，請小心一點！' },
+    { file: 'ko/hit-05.mp3', text: '아고, 아파라!', lang: 'ko', translation: '哎喲，好痛！' },
   ],
   sorry: [
     { file: 'sorry-01.mp3', text: '對不起！' },
@@ -160,6 +204,15 @@ export const VOICE_CLIPS: Record<string, readonly VoiceClip[]> = {
     { file: 'sorry-04.mp3', text: '真的很抱歉，你還好嗎？' },
     { file: 'sorry-05.mp3', text: '對不起對不起，我不是故意的！' },
     { file: 'sorry-06.mp3', text: '哎呀，歹勢啦！' },
+    { file: 'taigi/sorry-01.mp3', text: '歹勢歹勢！', lang: 'taigi', translation: '不好意思！' },
+    { file: 'taigi/sorry-02.mp3', text: '歹勢啦，我毋是故意的！', lang: 'taigi', translation: '對不起，我不是故意的！' },
+    { file: 'taigi/sorry-03.mp3', text: '你有受傷無？', lang: 'taigi', translation: '你有沒有受傷？' },
+    { file: 'en/sorry-01.mp3', text: 'Sorry, sorry!', lang: 'en', translation: '對不起，對不起！' },
+    { file: 'en/sorry-02.mp3', text: 'Oh my god, are you okay?', lang: 'en', translation: '天啊，你還好嗎？' },
+    { file: 'en/sorry-03.mp3', text: "My bad, I'm so sorry!", lang: 'en', translation: '我的錯，真的很抱歉！' },
+    { file: 'ko/sorry-01.mp3', text: '죄송합니다!', lang: 'ko', translation: '對不起！' },
+    { file: 'ko/sorry-02.mp3', text: '괜찮으세요? 죄송해요!', lang: 'ko', translation: '你還好嗎？對不起！' },
+    { file: 'ko/sorry-03.mp3', text: '미안해요, 일부러 그런 거 아니에요!', lang: 'ko', translation: '抱歉，我不是故意的！' },
   ],
   scream: [
     { file: 'scream-01.mp3', text: '啊——！' },
@@ -168,6 +221,8 @@ export const VOICE_CLIPS: Record<string, readonly VoiceClip[]> = {
     { file: 'scream-04.mp3', text: '啊！我的手機！' },
     { file: 'scream-05.mp3', text: '天啊，煞車也太急了吧！' },
     { file: 'scream-06.mp3', text: '媽媽——！' },
+    { file: 'taigi/scream-01.mp3', text: '哎喲，徛袂穩啦！', lang: 'taigi', translation: '哎喲，站不穩啦！' },
+    { file: 'en/scream-01.mp3', text: "Ahh, I'm falling!", lang: 'en', translation: '啊，我要跌倒了！' },
   ],
   sheepish: [
     { file: 'sheepish-01.mp3', text: '唉，真是的，丟臉死了。' },
@@ -176,6 +231,8 @@ export const VOICE_CLIPS: Record<string, readonly VoiceClip[]> = {
     { file: 'sheepish-04.mp3', text: '好啦好啦，我站穩了啦。' },
     { file: 'sheepish-05.mp3', text: '真是的，嚇我一跳。' },
     { file: 'sheepish-06.mp3', text: '唉，年紀大了站不穩。' },
+    { file: 'taigi/sheepish-01.mp3', text: '無代誌無代誌，我徛好矣！', lang: 'taigi', translation: '沒事沒事，我站好了！' },
+    { file: 'en/sheepish-01.mp3', text: "I'm fine, I'm fine.", lang: 'en', translation: '我沒事，我沒事。' },
   ],
   announce: [
     { file: 'announce-01.mp3', text: '下一站，台北車站。' },
@@ -190,11 +247,28 @@ export const VOICE_CLIPS: Record<string, readonly VoiceClip[]> = {
 };
 
 export function pickVoiceClip(
-  category: string, rng: () => number = Math.random,
+  category: string, rng: () => number = Math.random, hint?: VoiceHint,
 ): VoiceClip | null {
   const arr = VOICE_CLIPS[category];
   if (!arr || arr.length === 0) return null;
-  return arr[Math.min(arr.length - 1, Math.floor(rng() * arr.length))];
+  const weights = voiceLangWeights(hint);
+  const counts = new Map<VoiceLang, number>();
+  for (const c of arr) counts.set(c.lang ?? 'zh', (counts.get(c.lang ?? 'zh') ?? 0) + 1);
+  // Per-clip weight = language share split across that language's
+  // clips, so the mix holds regardless of clip counts per language.
+  let total = 0;
+  const clipWeights = arr.map((c) => {
+    const lang = c.lang ?? 'zh';
+    const w = weights[lang] / (counts.get(lang) ?? 1);
+    total += w;
+    return w;
+  });
+  let roll = rng() * total;
+  for (let i = 0; i < arr.length; i++) {
+    roll -= clipWeights[i];
+    if (roll < 0) return arr[i];
+  }
+  return arr[arr.length - 1];
 }
 
 /** Ambient rumble gain from speed (km/h); silent when stopped. */
@@ -706,18 +780,23 @@ export class SoundEngine {
    * by speechSynthesis itself, no timers). Throttled; subtitle lines
    * are returned even when TTS falls back to synthesized voice.
    */
-  collisionVoices(): { apology: string; victim: string } | null {
+  collisionVoices(hint?: { victim?: VoiceHint; striker?: VoiceHint }): {
+    apology: string; victim: string;
+    victimTranslation?: string; apologyTranslation?: string;
+  } | null {
     if (this.settings.muted || typeof window === 'undefined') return null;
     const now = performance.now();
     if (now - this.lastCollisionVoiceAt < 1100 || this.activeVoices >= 2) {
       return null;
     }
     this.lastCollisionVoiceAt = now;
-    const victimClip = pickVoiceClip('hit');
-    const apologyClip = pickVoiceClip('sorry');
+    const victimClip = pickVoiceClip('hit', Math.random, hint?.victim);
+    const apologyClip = pickVoiceClip('sorry', Math.random, hint?.striker);
     const lines = {
       victim: victimClip?.text ?? pickCollisionLines().victim,
       apology: apologyClip?.text ?? pickCollisionLines().apology,
+      victimTranslation: victimClip?.translation,
+      apologyTranslation: apologyClip?.translation,
     };
     const victimPitch = 1.25 + Math.random() * 0.35;
     const apologyPitch = 0.85 + Math.random() * 0.25;
@@ -740,12 +819,12 @@ export class SoundEngine {
   }
 
   /** Sheepish mutter after getting up (VoAI clip, throttled). */
-  sheepishVoice(): string | null {
+  sheepishVoice(hint?: VoiceHint): string | null {
     if (this.settings.muted || typeof window === 'undefined') return null;
     const now = performance.now();
     if (now - this.lastCollisionVoiceAt < 2500) return null;
     this.lastCollisionVoiceAt = now;
-    const clip = pickVoiceClip('sheepish');
+    const clip = pickVoiceClip('sheepish', Math.random, hint);
     if (!clip) return null;
     void this.playVoiceClip(clip);
     return clip.text;

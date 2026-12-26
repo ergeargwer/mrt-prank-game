@@ -44,6 +44,11 @@ export interface CollisionVoiceEvent {
   victimPoolId: number;
   impactSpeed: number;
   worldPos: Vec3;
+  /** Passenger type/age for voice-language preference. */
+  victimLabel: string;
+  victimAgeYears: number;
+  strikerLabel: string;
+  strikerAgeYears: number;
 }
 
 export interface KnockdownScoreEvent {
@@ -942,11 +947,17 @@ export class PassengerManager {
       // whether or not the victim goes down.
       if (c.impactSpeed > 1.1 && victim.state !== 'ragdoll') {
         const vp = victim.rig.homePos;
+        const victimSpec = araPassengerForIndex(victim.poolId);
+        const strikerSpec = araPassengerForIndex(striker.poolId);
         collisionEvents.push({
           strikerPoolId: striker.poolId,
           victimPoolId: victim.poolId,
           impactSpeed: c.impactSpeed,
           worldPos: { x: vp.x, y: 1.55, z: vp.z },
+          victimLabel: victimSpec?.label ?? '',
+          victimAgeYears: victimSpec?.ageYears ?? 35,
+          strikerLabel: strikerSpec?.label ?? '',
+          strikerAgeYears: strikerSpec?.ageYears ?? 35,
         });
         this.noteVariant(victim.behavior.collision.id);
         this.noteVariant(striker.behavior.collision.id);
