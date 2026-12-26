@@ -10,6 +10,8 @@ import type {
 } from '../types';
 import { GNM_PEOPLE, type GnmPartData } from './gnmData';
 import { AraVisual, type AraPassengerSpec } from './AraPassenger';
+import { strapGripPointAtAngle, type GripAssignment } from './GripPoints';
+import { solveArmIk } from './armIk';
 
 /** Number of GNM-generated passengers available (first N spawns use them). */
 export const GNM_PASSENGER_COUNT = GNM_PEOPLE.length;
@@ -130,6 +132,12 @@ export class PassengerRig {
   private lastStandingTransforms: Record<RagdollPartKey, Transform> | null = null;
   private lastAnimTimeSec = 0;
   private lastSwayZ = 0;
+  private lastStrapAngle = 0;
+  /** Arm segment lengths for grip IK (shoulder->elbow, elbow->palm). */
+  private readonly armUpperLength: number;
+  private readonly armForeLength: number;
+  /** Palm world position after the last grip IK solve, if gripping. */
+  private palmWorldPos: THREE.Vector3 | null = null;
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
 
@@ -144,6 +152,8 @@ export class PassengerRig {
     /** Ara passenger spec: skinned GLB replaces the GNM meshes once loaded
      *  (GNM parts remain as fallback). Physics specs are unchanged. */
     readonly araPassenger: AraPassengerSpec | null = null,
+    /** Handhold this passenger grips while standing (strap ring / pole). */
+    readonly grip: GripAssignment | null = null,
   ) {
     const h = appearance.heightScale;
     const w = appearance.widthScale;
@@ -160,6 +170,11 @@ export class PassengerRig {
     const thighHalfH = 0.15 * h;
     const calfR = 0.054 * w;
     const calfHalfH = 0.15 * h;
+
+    this.armUpperLength = (upperArmHalfH + upperArmR * 0.55) * 2;
+    // Forearm marker offset + hand length beyond it (GNM forearm meshes
+    // extend ~0.32m past the marker to the fingertips).
+    this.armForeLength = forearmHalfH + forearmR * 0.55 + 0.33 * h;
 
     const skinMat = new THREE.MeshStandardMaterial({
       color: appearance.skinColor,
@@ -425,10 +440,18 @@ export class PassengerRig {
     }
 
     this.araVisual = araPassenger
-      ? new AraVisual(araPassenger.modelFile, homePos, homeYaw, () => {
-          // Model loaded: hide the GNM fallback parts.
-          for (const g of Object.values(this.partMeshes)) g.visible = false;
-        })
+      ? new AraVisual(
+          araPassenger.modelFile,
+          homePos,
+          homeYaw,
+          () => {
+            // Model loaded: hide the GNM fallback parts.
+            for (const g of Object.values(this.partMeshes)) g.visible = false;
+          },
+          undefined,
+          grip,
+          araPassenger.gripSide ?? null,
+        )
       : null;
     if (this.araVisual) this.visualGroup.add(this.araVisual.group);
 
@@ -578,9 +601,14 @@ export class PassengerRig {
     }
   }
 
-  applyStandingAnimation(timeSec: number, trainSwayZ: number): void {
+  applyStandingAnimation(
+    timeSec: number,
+    trainSwayZ: number,
+    strapAngle = 0,
+  ): void {
     this.lastAnimTimeSec = timeSec;
     this.lastSwayZ = trainSwayZ;
+    this.lastStrapAngle = strapAngle;
     const t = timeSec + this.animSeed;
     const b = this.bones;
 
@@ -654,6 +682,77 @@ export class PassengerRig {
     }
 
     b.root.updateMatrixWorld(true);
+    this.solveGripIk(strapAngle);
+  }
+
+  /**
+   * Place the gripping palm exactly on the assigned handhold. Runs
+   * after the pose/sway is applied, so the hand stays planted on the
+   * ring or pole while the body sways. Ragdoll sync does not call this:
+   * falling releases the grip, and recovery lerps back to the standing
+   * transforms (which include the IK arm), re-gripping on arrival.
+   */
+  private solveGripIk(strapAngle: number): void {
+    this.palmWorldPos = null;
+    if (!this.grip || this.pose === 'seated') return;
+    const b = this.bones;
+    const base = this.grip.point;
+    const point =
+      this.grip.kind === 'strap'
+        ? strapGripPointAtAngle(base, strapAngle)
+        : base;
+    const target = new THREE.Vector3(point.x, point.y, point.z);
+
+    // Phone pose grips with the left hand (right holds the phone);
+    // otherwise use whichever shoulder is closer to the handhold.
+    let side: -1 | 1;
+    if (this.pose === 'phone') {
+      side = -1;
+    } else {
+      const leftPos = b.leftShoulder.getWorldPosition(new THREE.Vector3());
+      const rightPos = b.rightShoulder.getWorldPosition(new THREE.Vector3());
+      side =
+        leftPos.distanceToSquared(target) <= rightPos.distanceToSquared(target)
+          ? -1
+          : 1;
+    }
+    const shoulder = side < 0 ? b.leftShoulder : b.rightShoulder;
+    const elbow = side < 0 ? b.leftElbow : b.rightElbow;
+
+    // The non-gripping arm relaxes (grab pose pre-raises the right arm).
+    if (this.pose === 'grab') {
+      const otherShoulder = side < 0 ? b.rightShoulder : b.leftShoulder;
+      const otherElbow = side < 0 ? b.rightElbow : b.leftElbow;
+      otherShoulder.rotation.set(0.08, 0, side < 0 ? 0.1 : -0.1);
+      otherElbow.rotation.set(-0.22, 0, 0);
+    }
+
+    const yaw = this.homeYaw;
+    const rotateY = (v: THREE.Vector3): THREE.Vector3 =>
+      v.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    // Elbow bends outward, slightly down and back, like a real grip.
+    const poleDir = rotateY(new THREE.Vector3(side * 1, -0.35, -0.25));
+    const twistRef = rotateY(new THREE.Vector3(0, 0, 1));
+
+    b.root.updateMatrixWorld(true);
+    this.palmWorldPos = solveArmIk(
+      {
+        shoulder,
+        elbow,
+        upperLength: this.armUpperLength,
+        foreLength: this.armForeLength,
+        axisSign: -1,
+      },
+      target,
+      poleDir,
+      twistRef,
+    );
+    b.root.updateMatrixWorld(true);
+  }
+
+  /** Palm world position from the last grip IK solve (null if no grip). */
+  getPalmWorldPosition(): THREE.Vector3 | null {
+    return this.palmWorldPos?.clone() ?? null;
   }
 
   getBoneWorldTransforms(): Record<RagdollPartKey, Transform> {
@@ -677,8 +776,13 @@ export class PassengerRig {
   ): void {
     if (mode === 'standing') {
       this.lastStandingTransforms = transforms;
-      this.araVisual?.updateStanding(this.lastAnimTimeSec, this.lastSwayZ);
+      this.araVisual?.updateStanding(
+        this.lastAnimTimeSec,
+        this.lastSwayZ,
+        this.lastStrapAngle,
+      );
     } else {
+      this.palmWorldPos = null; // falling releases the handhold
       this.araVisual?.updateRagdoll(
         transforms,
         this.lastStandingTransforms ?? transforms,

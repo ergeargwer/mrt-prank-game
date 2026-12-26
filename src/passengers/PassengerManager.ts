@@ -9,6 +9,12 @@ import type {
 } from '../types';
 import { GNM_PASSENGER_COUNT, gnmMassKg, PassengerRig, randomAppearance } from './PassengerRig';
 import { araPassengerForIndex } from './AraPassenger';
+import {
+  assignGrips,
+  knockdownScoreMultiplier,
+  sampleStability,
+  type GripAssignment,
+} from './GripPoints';
 
 export const MAX_DYNAMIC_RAGDOLLS = 16;
 const RECOVERY_REST_SECONDS = 1.5;
@@ -19,6 +25,8 @@ export interface KnockdownScoreEvent {
   points: number;
   distanceMeters: number;
   chainMultiplier: number;
+  /** Difficulty multiplier: gripping / seated passengers score more. */
+  scoreMultiplier: number;
   worldPos: Vec3;
 }
 
@@ -36,7 +44,11 @@ interface ManagedPassenger {
   rig: PassengerRig;
   handle: RagdollHandle;
   state: PassengerState;
-  stability: number; // 0.2 .. 0.95
+  pose: PoseType;
+  /** Handhold gripped while standing; raises stability and score value. */
+  grip: GripAssignment | null;
+  stability: number; // knockdown forceRatio threshold, ~0.22 .. 1.2
+  scoreMultiplier: number;
   massKg: number;
   restTimer: number;
   recoverTimer: number;
@@ -62,14 +74,8 @@ const PART_KEYS: RagdollPartKey[] = [
   'rightCalf',
 ];
 
-function poseStability(pose: PoseType): number {
-  // Seated passengers only slide off on full-charge / emergency force
-  // (forceRatio up to ~1.12 decel, 1.45 emergency).
-  if (pose === 'seated') return 0.95 + Math.random() * 0.2; // 0.95 - 1.15
-  if (pose === 'grab') return 0.72 + Math.random() * 0.22; // 0.72 - 0.94
-  if (pose === 'idle') return 0.44 + Math.random() * 0.18; // 0.44 - 0.62
-  return 0.22 + Math.random() * 0.15; // 'phone': 0.22 - 0.37
-}
+// Stability tiers live in GripPoints.stabilityRange: gripping a strap
+// ring or pole resists ~1.5-2x a free-standing passenger, seated most.
 
 export function generatePassengerLayout(count: PassengerCountOption): PassengerSlotInfo[] {
   // Hand-curated collision-free grid inside MRT aisle & door zones,
@@ -79,30 +85,33 @@ export function generatePassengerLayout(count: PassengerCountOption): PassengerS
   // totals stay 12/18/24: 4 seated at 12, 6 seated at 18/24. Seated
   // spawn indices never collide with Ara indices (4/6/9/11) in any
   // mode, so Ara passengers always stand.
-  // Poles are at (±2.6, ±0.52) and (0, ±0.82); seats occupy |z| >= 0.92
+  // Poles are at (±2.6, ±0.52) and (0, ±0.82); seats occupy |z| >= 0.92.
+  // Standing slots sit within arm reach of a strap ring (rails z=±0.46,
+  // rings every 0.86m) or a pole so the grip IK can plant the palm on
+  // the handhold; see GripPoints.assignGrips.
   const candidateSlots: PassengerSlotInfo[] = [
     { x: -5.1, z: -0.42, yaw: 0, pose: 'grab' },
     { x: -1.9, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
     { x: 1.55, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
     { x: -5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
     { x: -2.0, z: -0.44, yaw: 0, pose: 'grab' },
-    { x: -1.8, z: 0.42, yaw: Math.PI, pose: 'phone' },
-    { x: -1.15, z: 0.02, yaw: Math.PI * 0.5, pose: 'idle' },
-    { x: -0.55, z: -0.44, yaw: 0, pose: 'grab' },
+    { x: -1.9, z: 0.42, yaw: Math.PI, pose: 'phone' },
+    { x: -0.95, z: -0.28, yaw: 0, pose: 'idle' },
+    { x: -0.35, z: -0.44, yaw: 0, pose: 'grab' },
     { x: 0.55, z: 0.44, yaw: Math.PI, pose: 'grab' },
-    { x: 1.15, z: -0.05, yaw: -Math.PI * 0.5, pose: 'phone' },
+    { x: 1.0, z: -0.2, yaw: -Math.PI * 0.5, pose: 'phone' },
     { x: 5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
     { x: 2.0, z: 0.44, yaw: Math.PI, pose: 'grab' },
     { x: 3.2, z: -0.25, yaw: 0.4, pose: 'idle' },
     { x: 3.6, z: 0.44, yaw: Math.PI, pose: 'grab' },
     { x: 0.75, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
-    { x: 5.1, z: 0.42, yaw: Math.PI, pose: 'grab' },
+    { x: 5.0, z: 0.42, yaw: Math.PI, pose: 'grab' },
     // Extra slots for 18 & 24 stress-test densities
     { x: -4.7, z: 0.05, yaw: Math.PI * 0.5, pose: 'idle' },
     { x: -5.45, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
     { x: -2.55, z: 0.0, yaw: Math.PI * 0.5, pose: 'phone' },
     { x: 2.55, z: 0.0, yaw: -Math.PI * 0.5, pose: 'phone' },
-    { x: -1.35, z: -0.45, yaw: 0, pose: 'grab' },
+    { x: -3.3, z: -0.45, yaw: 0, pose: 'grab' },
     { x: 1.35, z: 0.45, yaw: Math.PI, pose: 'grab' },
     { x: -0.15, z: 0.35, yaw: Math.PI * 0.85, pose: 'phone' },
     { x: 0.15, z: -0.35, yaw: -0.15, pose: 'idle' },
@@ -146,6 +155,13 @@ export class PassengerManager {
   spawnPassengers(count: PassengerCountOption): void {
     this.clear();
     const layout = generatePassengerLayout(count);
+    // Assign handholds first: standing passengers near a strap ring or
+    // pole grip it (IK palm contact), which raises their knockdown
+    // resistance and score value. Seated passengers never grip.
+    const grips = assignGrips(
+      layout,
+      layout.map((_, idx) => araPassengerForIndex(idx) !== null),
+    );
 
     layout.forEach((slot, idx) => {
       const appearance = randomAppearance(idx);
@@ -162,6 +178,7 @@ export class PassengerManager {
       const araPassenger = araPassengerForIndex(idx);
       const pose: PoseType = araPassenger ? 'idle' : slot.pose;
       if (araPassenger) appearance.massKg = araPassenger.massKg;
+      const grip = grips[idx];
       const rig = new PassengerRig(
         { x: slot.x, y: slot.y ?? 0, z: slot.z },
         slot.yaw,
@@ -169,6 +186,7 @@ export class PassengerManager {
         appearance,
         gnmIndex,
         araPassenger,
+        grip,
       );
       this.rootGroup.add(rig.visualGroup);
 
@@ -184,7 +202,10 @@ export class PassengerManager {
         rig,
         handle,
         state: 'standing',
-        stability: poseStability(pose),
+        pose,
+        grip,
+        stability: sampleStability(pose, grip),
+        scoreMultiplier: knockdownScoreMultiplier(pose, grip),
         massKg: appearance.massKg,
         restTimer: 0,
         recoverTimer: 0,
@@ -199,6 +220,25 @@ export class PassengerManager {
       this.passengers.push(managed);
       this.byId.set(idx, managed);
     });
+  }
+
+  /** Grip / resistance info per passenger (tests, HUD, debugging). */
+  getGripInfo(): Array<{
+    id: number;
+    pose: PoseType;
+    grip: GripAssignment | null;
+    stability: number;
+    scoreMultiplier: number;
+    state: PassengerState;
+  }> {
+    return this.passengers.map((p) => ({
+      id: p.id,
+      pose: p.pose,
+      grip: p.grip,
+      stability: p.stability,
+      scoreMultiplier: p.scoreMultiplier,
+      state: p.state,
+    }));
   }
 
   getActiveRagdollCount(): number {
@@ -295,7 +335,7 @@ export class PassengerManager {
     this.physics.applyInertialImpulse(p.handle, impulsePerKg, spin);
   }
 
-  updatePreStep(dt: number, trainSwayZ: number): void {
+  updatePreStep(dt: number, trainSwayZ: number, strapAngle = 0): void {
     this.elapsedSec += dt;
 
     // Promote queued passengers if dynamic slots opened up
@@ -316,20 +356,20 @@ export class PassengerManager {
       }
 
       if (p.state === 'standing') {
-        p.rig.applyStandingAnimation(this.elapsedSec, trainSwayZ);
+        p.rig.applyStandingAnimation(this.elapsedSec, trainSwayZ, strapAngle);
         const transforms = p.rig.getBoneWorldTransforms();
         p.rig.syncVisualsToTransforms(transforms);
         this.physics.updateKinematicParts(p.handle, transforms, dt);
       } else if (p.state === 'queued') {
         // Stagger wobble while waiting for a physics ragdoll slot
-        p.rig.applyStandingAnimation(this.elapsedSec * 2.4, trainSwayZ + Math.sin(this.elapsedSec * 24) * 0.6);
+        p.rig.applyStandingAnimation(this.elapsedSec * 2.4, trainSwayZ + Math.sin(this.elapsedSec * 24) * 0.6, strapAngle);
         const transforms = p.rig.getBoneWorldTransforms();
         p.rig.syncVisualsToTransforms(transforms);
         this.physics.updateKinematicParts(p.handle, transforms, dt);
       } else if (p.state === 'recovering') {
         p.recoverTimer += dt;
         const alpha = Math.min(1, dt * 8.5);
-        p.rig.applyStandingAnimation(this.elapsedSec, trainSwayZ);
+        p.rig.applyStandingAnimation(this.elapsedSec, trainSwayZ, strapAngle);
         const targets = p.rig.getBoneWorldTransforms();
         p.rig.lerpVisualsToward(targets, alpha);
 
@@ -353,10 +393,12 @@ export class PassengerManager {
     // 1. Handle chain collisions from physics world
     const contacts = this.physics.drainChainContacts();
     for (const c of contacts) {
-      if (c.impactSpeed < 0.75) continue;
       const striker = this.byId.get(c.dynamicPassengerId);
       const victim = this.byId.get(c.standingPassengerId);
       if (!striker || !victim || victim.state !== 'standing') continue;
+      // Gripping / seated passengers also resist being bowled over by a
+      // flying neighbour: the impact must beat their stability tier.
+      if (c.impactSpeed < 0.6 + victim.stability * 0.7) continue;
 
       const vel = this.physics.getPartLinearVelocity(striker.handle, 'torso');
       const speed = Math.max(1.5, Math.hypot(vel.x, vel.y, vel.z));
@@ -400,7 +442,10 @@ export class PassengerManager {
       const stepDist = Math.hypot(dx, dz);
 
       if (stepDist >= 0.45) {
-        const multiplier = p.chainDepth > 0 ? Math.pow(2, Math.min(p.chainDepth, 3)) : 1;
+        const chainMultiplier =
+          p.chainDepth > 0 ? Math.pow(2, Math.min(p.chainDepth, 3)) : 1;
+        // Harder-to-topple passengers (gripping / seated) score more.
+        const multiplier = chainMultiplier * p.scoreMultiplier;
         const points = Math.round(stepDist * 100 * multiplier);
         p.lastScoredPos = { ...torsoPos };
         p.hasScoredLaunch = true;
@@ -408,7 +453,8 @@ export class PassengerManager {
           passengerId: p.id,
           points,
           distanceMeters: stepDist,
-          chainMultiplier: multiplier,
+          chainMultiplier,
+          scoreMultiplier: p.scoreMultiplier,
           worldPos: { x: torsoPos.x, y: torsoPos.y + 0.55, z: torsoPos.z },
         });
       }
@@ -419,12 +465,13 @@ export class PassengerManager {
         if (p.restTimer >= RECOVERY_REST_SECONDS) {
           // If knocked down without flying far, award a base knockdown score
           if (!p.hasScoredLaunch) {
-            const multiplier = p.chainDepth > 0 ? 2 : 1;
+            const chainMultiplier = p.chainDepth > 0 ? 2 : 1;
             scoreEvents.push({
               passengerId: p.id,
-              points: 50 * multiplier,
+              points: Math.round(50 * chainMultiplier * p.scoreMultiplier),
               distanceMeters: 0.5,
-              chainMultiplier: multiplier,
+              chainMultiplier,
+              scoreMultiplier: p.scoreMultiplier,
               worldPos: { x: torsoPos.x, y: torsoPos.y + 0.55, z: torsoPos.z },
             });
           }

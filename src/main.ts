@@ -255,7 +255,7 @@ async function bootstrap() {
 
     if (!switchingEngine) {
       const swayZ = game.visualAccelGs;
-      passengerManager.updatePreStep(dt, swayZ);
+      passengerManager.updatePreStep(dt, swayZ, mrtScene.strapAngle);
 
       const stepMs = physicsWorld.step(dt);
       stepMsSmoothed = stepMsSmoothed * 0.85 + stepMs * 0.15;
@@ -266,10 +266,12 @@ async function bootstrap() {
       for (const ev of scoreEvents) {
         game.addScore(ev.points);
         const screen = projectToScreen(ev.worldPos);
+        const bonus =
+          ev.scoreMultiplier > 1 ? ` 難度x${ev.scoreMultiplier}` : '';
         const label =
           ev.chainMultiplier > 1
-            ? `連鎖 x${ev.chainMultiplier}! +${ev.points}`
-            : `+${ev.points}`;
+            ? `連鎖 x${ev.chainMultiplier}!${bonus} +${ev.points}`
+            : `+${ev.points}${bonus}`;
         hud.spawnFloatingText(screen.x, screen.y, label, ev.chainMultiplier > 1);
         if (ev.chainMultiplier > 1) {
           maxChainSeen = Math.max(maxChainSeen, Math.round(Math.log2(ev.chainMultiplier)));

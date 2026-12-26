@@ -1,10 +1,18 @@
 import * as THREE from 'three';
 import type { StaticColliderSpec } from '../types';
+import {
+  POLE_COORDS,
+  STRAP_PIVOT_Y,
+  STRAP_RAIL_ZS,
+  STRAP_XS,
+} from '../passengers/GripPoints';
 
 export interface MrtSceneContext {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   staticColliders: StaticColliderSpec[];
+  /** Current strap swing angle (rad); gripping palms follow the rings. */
+  readonly strapAngle: number;
   update(dt: number, speedKmh: number, accelGs: number, shakeIntensity: number): void;
   dispose(): void;
 }
@@ -468,7 +476,7 @@ export function createMrtScene(): MrtSceneContext {
   }
 
   // 8. Stainless Steel Handrails & Triangular Hand Straps (扶手桿 + 三角形吊環)
-  const railZs = [-0.46, 0.46];
+  const railZs = STRAP_RAIL_ZS;
   for (const rz of railZs) {
     const hBar = new THREE.Mesh(
       new THREE.CylinderGeometry(0.018, 0.018, CAR_HALF_LENGTH * 1.9, 12),
@@ -480,14 +488,7 @@ export function createMrtScene(): MrtSceneContext {
   }
 
   // Vertical stanchion poles (positioned cleanly away from aisle passenger grid)
-  const poleCoords: Array<[number, number]> = [
-    [-2.6, -0.52],
-    [2.6, -0.52],
-    [-2.6, 0.52],
-    [2.6, 0.52],
-    [0.0, -0.82],
-    [0.0, 0.82],
-  ];
+  const poleCoords = POLE_COORDS;
   for (const [px, pz] of poleCoords) {
     const pole = new THREE.Mesh(
       new THREE.CylinderGeometry(0.02, 0.02, CAR_HEIGHT, 12),
@@ -508,21 +509,20 @@ export function createMrtScene(): MrtSceneContext {
   // Triangular hand straps (hang from overhead rails & swing with acceleration!)
   const strapPivots: THREE.Group[] = [];
   for (const rz of railZs) {
-    for (let sx = -5.2; sx <= 5.2; sx += 0.86) {
-      if (Math.abs(Math.abs(sx) - 2.6) < 0.25) continue; // skip pole junctions
+    for (const sx of STRAP_XS) {
       const pivot = new THREE.Group();
-      pivot.position.set(sx, 2.02, rz);
+      pivot.position.set(sx, STRAP_PIVOT_Y, rz);
 
       const strap = new THREE.Mesh(
-        new THREE.BoxGeometry(0.022, 0.16, 0.01),
+        new THREE.BoxGeometry(0.022, 0.215, 0.01),
         strapBandMat,
       );
-      strap.position.set(0, -0.08, 0);
+      strap.position.set(0, -0.1075, 0);
       pivot.add(strap);
 
       // Triangular ring formed by 3 thin segments
       const triGroup = new THREE.Group();
-      triGroup.position.set(0, -0.2, 0);
+      triGroup.position.set(0, -0.255, 0);
 
       const bottomBar = new THREE.Mesh(
         new THREE.BoxGeometry(0.11, 0.016, 0.016),
@@ -605,6 +605,9 @@ export function createMrtScene(): MrtSceneContext {
     scene,
     camera,
     staticColliders,
+    get strapAngle() {
+      return strapAngle;
+    },
     update(dt: number, speedKmh: number, accelGs: number, shakeIntensity: number) {
       // Scroll tunnel segments opposite to train +X travel
       const metersPerSec = speedKmh / 3.6;

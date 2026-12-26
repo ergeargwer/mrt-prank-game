@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { RagdollPartKey, Transform, Vec3 } from '../types';
+import { strapGripPointAtAngle, type GripAssignment } from './GripPoints';
+import { solveArmIk } from './armIk';
 
 /**
  * Ara passengers: Ara 3D Gen models (MakeHuman CC0), optimized with
@@ -39,6 +41,8 @@ export interface AraPassengerSpec {
   modelFile: string;
   massKg: number;
   label: string;
+  /** Preferred gripping arm (e.g. wife carries her bag in the left hand). */
+  gripSide?: 'Left' | 'Right';
 }
 
 /**
@@ -47,7 +51,7 @@ export interface AraPassengerSpec {
  */
 export const ARA_PASSENGERS: AraPassengerSpec[] = [
   { index: 4, modelFile: 'passenger-b.glb', massKg: 72, label: 'commuter male' },
-  { index: 6, modelFile: 'wife.glb', massKg: 62, label: 'wife' },
+  { index: 6, modelFile: 'wife.glb', massKg: 62, label: 'wife', gripSide: 'Right' },
   { index: 9, modelFile: 'passenger-a.glb', massKg: 55, label: 'office female' },
   { index: 11, modelFile: 'passenger-c.glb', massKg: 58, label: 'elder female' },
 ];
@@ -87,6 +91,13 @@ export class AraVisual {
   private bones = new Map<string, THREE.Bone>();
   private disposed = false;
   private lastIdleTime: number | null = null;
+  /** Arm segment lengths per side, measured from the loaded skeleton. */
+  private armLengths: Record<
+    'Left' | 'Right',
+    { upper: number; fore: number }
+  > | null = null;
+  /** Palm world position after the last grip IK solve, if gripping. */
+  private palmWorldPos: THREE.Vector3 | null = null;
 
   // Ragdoll reference pose captured at knockdown.
   private refSegmentQuat = new Map<RagdollPartKey, THREE.Quaternion>();
@@ -120,6 +131,9 @@ export class AraVisual {
     private readonly onReady: () => void,
     /** Test hook: inject a preloaded model instead of fetching the GLB. */
     preloaded?: LoadedModel,
+    /** Handhold gripped while standing (strap ring / pole), if any. */
+    private readonly grip: GripAssignment | null = null,
+    private readonly gripSide: 'Left' | 'Right' | null = null,
   ) {
     this.group.position.set(homePos.x, homePos.y, homePos.z);
     this.group.rotation.y = homeYaw;
@@ -157,12 +171,28 @@ export class AraVisual {
       }
     });
     this.group.add(model);
+    // Measure arm segment lengths from bone offsets (child joint sits at
+    // local +Y in Mixamo/Ara skeletons). Forearm length includes the
+    // hand beyond the wrist joint so the palm lands on the handhold.
+    const measure = (side: 'Left' | 'Right') => {
+      const fore = this.bones.get(`${side}ForeArm`);
+      const hand = this.bones.get(`${side}Hand`);
+      return {
+        upper: fore?.position.length() ?? 0,
+        fore: (hand?.position.length() ?? 0) + 0.09,
+      };
+    };
+    const left = measure('Left');
+    const right = measure('Right');
+    this.armLengths =
+      left.upper > 0.05 && right.upper > 0.05 ? { Left: left, Right: right } : null;
     const idle = animations.find((a) => a.name === 'Idle') ?? animations[0];
     if (idle) {
       this.mixer = new THREE.AnimationMixer(model);
       this.mixer.clipAction(idle).play();
       this.mixer.update(0);
     }
+    this.solveGripIk(0);
     this.captureStandingPose();
     this.ready = true;
     this.onReady();
@@ -181,8 +211,8 @@ export class AraVisual {
     }
   }
 
-  /** Standing/queued: play Idle, sway with the train. */
-  updateStanding(timeSec: number, trainSwayZ: number): void {
+  /** Standing/queued: play Idle, sway with the train, grip handhold. */
+  updateStanding(timeSec: number, trainSwayZ: number, strapAngle = 0): void {
     if (!this.ready) return;
     this.ragdollActive = false;
     if (this.recoverFrom) {
@@ -202,7 +232,68 @@ export class AraVisual {
       this.mixer.update(dt);
     }
     this.lastIdleTime = timeSec;
+    // Grip IK after Idle so the palm stays planted on the ring/pole;
+    // captured into the standing pose, so recovery blends back to the
+    // gripping arm and ragdoll (which skips IK) visibly releases it.
+    this.solveGripIk(strapAngle);
     this.captureStandingPose();
+  }
+
+  private solveGripIk(strapAngle: number): void {
+    this.palmWorldPos = null;
+    if (!this.grip || !this.armLengths) return;
+    const point =
+      this.grip.kind === 'strap'
+        ? strapGripPointAtAngle(this.grip.point, strapAngle)
+        : this.grip.point;
+    const target = new THREE.Vector3(point.x, point.y, point.z);
+    this.group.updateMatrixWorld(true);
+
+    // Grip with the preferred arm if set, else whichever shoulder is
+    // closer to the handhold.
+    let side: 'Left' | 'Right' = this.gripSide ?? 'Left';
+    let bestDist = Infinity;
+    if (!this.gripSide) {
+      for (const s of ['Left', 'Right'] as const) {
+        const arm = this.bones.get(`${s}Arm`);
+        if (!arm) continue;
+        const pos = arm.getWorldPosition(new THREE.Vector3());
+        const d = pos.distanceToSquared(target);
+        if (d < bestDist) {
+          bestDist = d;
+          side = s;
+        }
+      }
+    }
+    const shoulder = this.bones.get(`${side}Arm`);
+    const elbow = this.bones.get(`${side}ForeArm`);
+    if (!shoulder || !elbow) return;
+
+    const rotateY = (v: THREE.Vector3): THREE.Vector3 =>
+      v.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.homeYaw);
+    // Anatomical left is local +x when facing +z.
+    const outward = side === 'Left' ? 1 : -1;
+    const poleDir = rotateY(new THREE.Vector3(outward, -0.35, -0.25));
+    const twistRef = rotateY(new THREE.Vector3(0, 0, 1));
+    const lengths = this.armLengths[side];
+    this.palmWorldPos = solveArmIk(
+      {
+        shoulder,
+        elbow,
+        upperLength: lengths.upper,
+        foreLength: lengths.fore,
+        axisSign: 1,
+      },
+      target,
+      poleDir,
+      twistRef,
+    );
+    this.group.updateMatrixWorld(true);
+  }
+
+  /** Palm world position from the last grip IK solve (null if no grip). */
+  getPalmWorldPosition(): THREE.Vector3 | null {
+    return this.palmWorldPos?.clone() ?? null;
   }
 
   private applyStandingPose(): void {
@@ -224,6 +315,7 @@ export class AraVisual {
     reference: Record<RagdollPartKey, Transform>,
   ): void {
     if (!this.ready) return;
+    this.palmWorldPos = null; // falling releases the handhold
     this.lastIdleTime = null;
     this.recoverFrom = null;
     if (!this.ragdollActive) {
