@@ -1,0 +1,43 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-10",
+    "seed": 1370,
+    "gender": 0,
+    "ageYears": 70,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.48,
+    "weight": 0.5,
+    "muscle": 0.22,
+    "skin": "old_asian_female",
+    "eyes": "darkbrown",
+    "hair": "rehmanpolanski_hair_bun_brown",
+    "hairColor": "#c9c9c9",
+    "hairTint": "#c9c9c9",
+    "shoes": "sandals",
+    "carry": "straw_tote",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "top": "oversized_tee",
+    "bottom": "cargo_pants",
+    "garmentStyles": {
+      "oversized_tee": {
+        "color": "#b5654d"
+      },
+      "cargo_pants": {
+        "pattern": "solid",
+        "color": "#6b705c"
+      }
+    },
+    "outfit": "none"
+  }
+}

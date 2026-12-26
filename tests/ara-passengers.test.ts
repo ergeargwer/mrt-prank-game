@@ -25,19 +25,16 @@ describe('ara passengers', () => {
     expect(ARA_BONE_MAP.head).toBe('Head');
   });
 
-  it('trial set is wife + 3 Ara passengers, unique slots in every mode', () => {
-    expect(ARA_PASSENGERS).toHaveLength(4);
-    expect(new Set(ARA_PASSENGERS.map((p) => p.index)).size).toBe(4);
-    expect(new Set(ARA_PASSENGERS.map((p) => p.modelFile)).size).toBe(4);
-    for (const count of [12, 18, 24] as const) {
-      const layout = generatePassengerLayout(count);
-      expect(layout).toHaveLength(count);
-      for (const spec of ARA_PASSENGERS) {
-        expect(spec.index).toBeLessThan(count);
-        expect(araPassengerForIndex(spec.index)).toBe(spec);
-      }
+  it('full roster: all 24 spawns are Ara passengers, unique models', () => {
+    expect(ARA_PASSENGERS).toHaveLength(24);
+    expect(new Set(ARA_PASSENGERS.map((p) => p.index)).size).toBe(24);
+    expect(new Set(ARA_PASSENGERS.map((p) => p.modelFile)).size).toBe(24);
+    for (let idx = 0; idx < 24; idx++) {
+      expect(araPassengerForIndex(idx)?.index).toBe(idx);
     }
-    expect(araPassengerForIndex(0)).toBeNull();
+    for (const count of [12, 18, 24] as const) {
+      expect(generatePassengerLayout(count)).toHaveLength(count);
+    }
   });
 
   it('ara rigs keep GNM fallback parts and unchanged physics specs', () => {

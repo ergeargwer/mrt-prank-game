@@ -82,9 +82,8 @@ export function generatePassengerLayout(count: PassengerCountOption): PassengerS
   // plus seated passengers on the benches (seat bays x -5.45/0/5.45,
   // bench centre |z| = 1.18, top y = 0.46; seated root y = 0.01 puts
   // the pelvis on the bench). Seated slots replace standing slots, so
-  // totals stay 12/18/24: 4 seated at 12, 6 seated at 18/24. Seated
-  // spawn indices never collide with Ara indices (4/6/9/11) in any
-  // mode, so Ara passengers always stand.
+  // totals stay 12/18/24: 4 seated at 12, 6 seated at 18/24. All
+  // spawns are Ara models; seated ones use the procedural seated pose.
   // Poles are at (±2.6, ±0.52) and (0, ±0.82); seats occupy |z| >= 0.92.
   // Standing slots sit within arm reach of a strap ring (rails z=±0.46,
   // rings every 0.86m) or a pole so the grip IK can plant the palm on
@@ -173,10 +172,11 @@ export class PassengerManager {
         appearance.widthScale = 1;
         appearance.massKg = gnmMassKg(gnmIndex);
       }
-      // Ara GLB passengers (Idle pose) replace GNM passengers one-for-one;
-      // total count and physics are unchanged.
+      // Every spawn is an Ara GLB passenger (GNM is load-failure
+      // fallback only); slot pose drives the procedural seated/phone
+      // overlay, grip IK and stability tiers as before.
       const araPassenger = araPassengerForIndex(idx);
-      const pose: PoseType = araPassenger ? 'idle' : slot.pose;
+      const pose: PoseType = slot.pose;
       if (araPassenger) appearance.massKg = araPassenger.massKg;
       const grip = grips[idx];
       const rig = new PassengerRig(

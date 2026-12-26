@@ -1,0 +1,45 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-21",
+    "seed": 1777,
+    "gender": 0,
+    "ageYears": 18,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.66,
+    "weight": 0.34,
+    "muscle": 0.28,
+    "skin": "young_asian_female",
+    "eyes": "darkbrown",
+    "hair": "elvs_french_braid_variation",
+    "hairColor": "#191008",
+    "hairTint": "#191008",
+    "shoes": "sneakers",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "top": "school_shirt",
+    "bottom": "trousers",
+    "garmentStyles": {
+      "school_shirt": {
+        "pattern": "solid",
+        "color": "#eef0e6",
+        "color2": "#3a6a4a"
+      },
+      "trousers": {
+        "pattern": "solid",
+        "color": "#2f3e46"
+      }
+    },
+    "outfit": "none"
+  }
+}

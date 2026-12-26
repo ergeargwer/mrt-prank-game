@@ -13,8 +13,12 @@ Pipeline (rerunnable):
        - alpha atlas (PNG 512/1024): MASK parts (hair, some outfits) and
          BLEND parts (skin details / brows / lashes), two materials sharing
          one atlas
-       - textured parts whose UVs tile outside 0..1 (shoe leather, heels)
-         keep their own resized 256px texture, one draw call per image
+       - OPAQUE textured parts whose UVs tile outside 0..1 (separate garment
+         pieces, shoe leather, backpacks): the texture is baked into the
+         opaque atlas as a repeat tile (repeat = ceil(UV span), capped 16)
+         and UVs are rescaled into it, so they merge into the opaque draw
+         call instead of one draw call per image
+     - BLEND/MASK parts with tiling UVs keep their own 256px texture
      Normal / roughness maps are dropped (not visible at passenger scale).
      Only the Idle animation clip is kept. JOINTS_0 / WEIGHTS_0 are
      quantized to ubyte; skin + Idle animation copied as-is.
@@ -103,6 +107,14 @@ def build_atlas(gltf, buf, placed, atlas_size, mode):
     for key, (x, y, s) in placed.items():
         if key is None:  # white tile for solid-colour parts
             tile = Image.new(mode, (s, s), (255, 255, 255, 255) if mode == "RGBA" else (255, 255, 255))
+        elif isinstance(key, tuple):  # ('rep', img, ru, rv, umin, vmin): repeat bake
+            _, img, ru, rv = key[:4]
+            src = Image.open(io.BytesIO(image_bytes(gltf, buf, img))).convert(mode)
+            cell = src.resize((max(1, s // ru), max(1, s // rv)), Image.LANCZOS)
+            tile = Image.new(mode, (s, s))
+            for j in range(rv):
+                for i in range(ru):
+                    tile.paste(cell, (i * cell.width, j * cell.height))
         else:
             tile = Image.open(io.BytesIO(image_bytes(gltf, buf, key))).convert(mode)
             tile = tile.resize((s, s), Image.LANCZOS)
@@ -114,6 +126,18 @@ def remap_uv(uv, tile, atlas_size):
     x, y, s = tile
     u = np.clip(uv[:, 0], 0.0, 1.0)
     v = np.clip(uv[:, 1], 0.0, 1.0)
+    out = np.empty_like(uv)
+    out[:, 0] = (x + PAD + u * (s - 2 * PAD)) / atlas_size
+    out[:, 1] = (y + PAD + v * (s - 2 * PAD)) / atlas_size
+    return out
+
+
+def remap_uv_rep(uv, tile, atlas_size, key):
+    """Map tiling UVs into a repeat-baked atlas tile (see build_atlas)."""
+    _, _img, ru, rv, umin, vmin = key
+    x, y, s = tile
+    u = np.clip((uv[:, 0] - umin) / ru, 0.0, 1.0)
+    v = np.clip((uv[:, 1] - vmin) / rv, 0.0, 1.0)
     out = np.empty_like(uv)
     out[:, 0] = (x + PAD + u * (s - 2 * PAD)) / atlas_size
     out[:, 1] = (y + PAD + v * (s - 2 * PAD)) / atlas_size
@@ -134,23 +158,42 @@ def main():
     # UV tiling is judged on the ORIGINAL model's indexed vertex subset
     # (all primitives share one vertex buffer there).
     ouv_all = accessor_array(orig, orig_buf, oprims[0]["attributes"]["TEXCOORD_0"]).astype(np.float32)
-    classified = []
+    # Pre-pass: per-image UV span for OPAQUE tiling parts (repeat bake).
+    rep_info = {}
+    prim_info = []
     for prim_idx, prim in enumerate(prims):
         mat = gltf["materials"][prim["material"]]
         alpha = mat.get("alphaMode", "OPAQUE")
         tex = mat.get("pbrMetallicRoughness", {}).get("baseColorTexture", {}).get("index")
         img = gltf["textures"][tex]["source"] if tex is not None else None
-        group = {"OPAQUE": "opaque", "BLEND": "blend", "MASK": "mask"}[alpha]
+        tiling = False
         if img is not None:
             oidx = np.unique(accessor_array(orig, orig_buf, oprims[prim_idx]["indices"]).ravel())
             uv = ouv_all[oidx]
-            if uv.min() < -0.01 or uv.max() > 1.01:
-                group = f"own:{img}:{alpha}"
-                classified.append((group, None))
-                continue
-            classified.append((group, img))
-        else:
+            tiling = bool(uv.min() < -0.01 or uv.max() > 1.01)
+            if tiling and alpha == "OPAQUE":
+                lo, hi = uv.min(axis=0), uv.max(axis=0)
+                cur = rep_info.get(img)
+                if cur is None:
+                    rep_info[img] = [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])]
+                else:
+                    cur[0] = min(cur[0], float(lo[0])); cur[1] = min(cur[1], float(lo[1]))
+                    cur[2] = max(cur[2], float(hi[0])); cur[3] = max(cur[3], float(hi[1]))
+        prim_info.append((alpha, img, tiling))
+    classified = []
+    for alpha, img, tiling in prim_info:
+        group = {"OPAQUE": "opaque", "BLEND": "blend", "MASK": "mask"}[alpha]
+        if img is None:
             classified.append((group, None))
+        elif not tiling:
+            classified.append((group, img))
+        elif alpha == "OPAQUE":
+            umin, vmin, umax, vmax = rep_info[img]
+            ru = int(min(16, max(1, np.ceil(umax - umin))))
+            rv = int(min(16, max(1, np.ceil(vmax - vmin))))
+            classified.append((group, ("rep", img, ru, rv, umin, vmin)))
+        else:
+            classified.append((f"own:{img}:{alpha}", None))
 
     # Atlas tiles per atlas (opaque atlas; alpha atlas shared by blend+mask).
     def tiles_for(groups):
@@ -161,13 +204,21 @@ def main():
             if img is None:
                 tiles[None] = 64
             elif img not in tiles:
-                mat_name = gltf["materials"][prim["material"]].get("name", "")
-                tiles[img] = TILE_SIZE.get(mat_name, 256)
+                if isinstance(img, tuple):  # repeat-baked garment/prop texture
+                    tiles[img] = 256
+                else:
+                    mat_name = gltf["materials"][prim["material"]].get("name", "")
+                    tiles[img] = TILE_SIZE.get(mat_name, 256)
         return list(tiles.items())
 
     opaque_tiles = tiles_for({"opaque"})
     alpha_tiles = tiles_for({"blend", "mask"})
     opaque_placed = pack_tiles(opaque_tiles, 1024)
+    for shrink in (192, 128, 96):  # shrink repeat tiles until the atlas fits
+        if opaque_placed:
+            break
+        opaque_tiles = [(k, shrink if isinstance(k, tuple) else s) for k, s in opaque_tiles]
+        opaque_placed = pack_tiles(opaque_tiles, 1024)
     assert opaque_placed, "opaque atlas overflow"
     alpha_size = 512
     alpha_placed = pack_tiles(alpha_tiles, alpha_size)
@@ -238,7 +289,9 @@ def main():
         weights_u8 = weights_u8.astype(np.uint8)
         joints = np.where(weights_u8 == 0, 0, joints).astype(np.uint8)
         idx = accessor_array(gltf, buf, prim["indices"]).ravel().astype(np.uint32)
-        if group == "opaque":
+        if group == "opaque" and isinstance(tile_key, tuple):
+            uv = remap_uv_rep(uv, opaque_placed[tile_key], 1024, tile_key)
+        elif group == "opaque":
             uv = remap_uv(uv, opaque_placed[tile_key], 1024)
         elif group in ("blend", "mask"):
             uv = remap_uv(uv, alpha_placed[tile_key], alpha_size)

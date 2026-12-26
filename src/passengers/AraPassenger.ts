@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import type { PoseType } from '../types';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { RagdollPartKey, Transform, Vec3 } from '../types';
 import { strapGripPointAtAngle, type GripAssignment } from './GripPoints';
@@ -46,15 +48,31 @@ export interface AraPassengerSpec {
 }
 
 /**
- * Trial set: wife + 3 Ara passengers (4 Ara + 20 GNM at 24). Indices are
- * spread across the car and exist in the 12-passenger layout too.
+ * Full roster: all 24 spawn indices are Ara passengers (wife + 23
+ * generated commuters, mass-produced with tools/passengers/*.json and
+ * meshopt-compressed to ~300 KB each). GNM bodies remain only as the
+ * load-failure fallback. Specs are keyed by spawn index; the same model
+ * may stand in one passenger-count mode and sit in another, so every
+ * model supports standing / phone / seated procedural poses.
  */
+const NEW_PASSENGER_MASSES: Record<number, number> = {
+  0: 68, 1: 54, 2: 76, 3: 60, 5: 52, 7: 64, 8: 80, 10: 57,
+  12: 70, 13: 49, 14: 66, 15: 74, 16: 58, 17: 62, 18: 45,
+  19: 82, 20: 56, 21: 69, 22: 51, 23: 73,
+};
+
 export const ARA_PASSENGERS: AraPassengerSpec[] = [
+  ...Object.entries(NEW_PASSENGER_MASSES).map(([index, massKg]) => ({
+    index: Number(index),
+    modelFile: `passenger-${index.padStart(2, '0')}.glb`,
+    massKg,
+    label: `passenger ${index}`,
+  })),
   { index: 4, modelFile: 'passenger-b.glb', massKg: 72, label: 'commuter male' },
-  { index: 6, modelFile: 'wife.glb', massKg: 62, label: 'wife', gripSide: 'Right' },
+  { index: 6, modelFile: 'wife.glb', massKg: 62, label: 'wife', gripSide: 'Right' as const },
   { index: 9, modelFile: 'passenger-a.glb', massKg: 55, label: 'office female' },
   { index: 11, modelFile: 'passenger-c.glb', massKg: 58, label: 'elder female' },
-];
+].sort((a, b) => a.index - b.index);
 
 export function araPassengerForIndex(index: number): AraPassengerSpec | null {
   return ARA_PASSENGERS.find((p) => p.index === index) ?? null;
@@ -72,6 +90,7 @@ function loadModel(modelFile: string): Promise<LoadedModel> {
   if (!promise) {
     const url = `${import.meta.env.BASE_URL}models/${modelFile}`;
     promise = new GLTFLoader()
+      .setMeshoptDecoder(MeshoptDecoder)
       .loadAsync(url)
       .then((gltf) => ({ scene: gltf.scene, animations: gltf.animations }));
     modelCache.set(modelFile, promise);
@@ -98,6 +117,8 @@ export class AraVisual {
   > | null = null;
   /** Palm world position after the last grip IK solve, if gripping. */
   private palmWorldPos: THREE.Vector3 | null = null;
+  /** Group Y offset so seated hips rest on the bench (0 standing). */
+  private poseOffsetY = 0;
 
   // Ragdoll reference pose captured at knockdown.
   private refSegmentQuat = new Map<RagdollPartKey, THREE.Quaternion>();
@@ -118,6 +139,10 @@ export class AraVisual {
   // feet) are never rewritten after ragdoll overwrites them externally.
   // Trusting mixer.update() to restore the pose leaves limbs scrambled.
   private standingPose = new Map<string, THREE.Quaternion>();
+  /** Idle pose before overlay; overlay restores from this each frame
+   *  because the mixer never rewrites constant-track bones (legs),
+   *  so overlay rotations would otherwise accumulate frame to frame. */
+  private basePose = new Map<string, THREE.Quaternion>();
   private standingHipsPos: THREE.Vector3 | null = null;
 
   private readonly tmpQuat = new THREE.Quaternion();
@@ -134,6 +159,10 @@ export class AraVisual {
     /** Handhold gripped while standing (strap ring / pole), if any. */
     private readonly grip: GripAssignment | null = null,
     private readonly gripSide: 'Left' | 'Right' | null = null,
+    /** Slot pose: seated / phone get a procedural bone overlay on Idle. */
+    private readonly pose: PoseType = 'idle',
+    /** Spawn index, seeds seated/phone pose variants. */
+    private readonly variantSeed = 0,
   ) {
     this.group.position.set(homePos.x, homePos.y, homePos.z);
     this.group.rotation.y = homeYaw;
@@ -192,6 +221,21 @@ export class AraVisual {
       this.mixer.clipAction(idle).play();
       this.mixer.update(0);
     }
+    if (this.pose === 'seated') {
+      // Lower the whole model so the hips sit on the bench top (0.46m
+      // seat + pelvis half-height); thighs/calves fold in the overlay.
+      this.group.updateMatrixWorld(true);
+      const hips = this.bones.get('Hips');
+      if (hips) {
+        const hipsY = hips.getWorldPosition(new THREE.Vector3()).y;
+        this.poseOffsetY = this.homePos.y + 0.5 - hipsY;
+      }
+      this.group.position.y = this.homePos.y + this.poseOffsetY;
+    }
+    for (const bone of this.bones.values()) {
+      this.basePose.set(bone.name, bone.quaternion.clone());
+    }
+    this.applyPoseOverlay(0, 0);
     this.solveGripIk(0);
     this.captureStandingPose();
     this.ready = true;
@@ -222,7 +266,11 @@ export class AraVisual {
       this.applyStandingPose();
       this.recoverFrom = null;
     }
-    this.group.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
+    this.group.position.set(
+      this.homePos.x,
+      this.homePos.y + this.poseOffsetY,
+      this.homePos.z,
+    );
     this.group.rotation.set(0, this.homeYaw, trainSwayZ * 0.05);
     if (this.mixer) {
       const dt =
@@ -232,11 +280,103 @@ export class AraVisual {
       this.mixer.update(dt);
     }
     this.lastIdleTime = timeSec;
+    this.applyPoseOverlay(timeSec, trainSwayZ);
     // Grip IK after Idle so the palm stays planted on the ring/pole;
     // captured into the standing pose, so recovery blends back to the
     // gripping arm and ragdoll (which skips IK) visibly releases it.
     this.solveGripIk(strapAngle);
     this.captureStandingPose();
+  }
+
+
+  /** Rotate a bone by `angle` about a world axis (parents first). */
+  private rotateBoneWorld(name: string, axis: THREE.Vector3, angle: number): void {
+    const bone = this.bones.get(name);
+    if (!bone?.parent || angle === 0) return;
+    bone.updateWorldMatrix(true, false);
+    const worldQuat = bone.getWorldQuaternion(new THREE.Quaternion());
+    const delta = new THREE.Quaternion().setFromAxisAngle(axis, angle);
+    const targetWorld = delta.multiply(worldQuat);
+    const parentWorld = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+    bone.quaternion.copy(parentWorld.invert().multiply(targetWorld));
+    bone.updateMatrixWorld(true);
+  }
+
+  /**
+   * Procedural pose overlay on top of the Idle clip (Ara has no seated
+   * clip). Rotations are about the character's world right/forward/up
+   * axes: negative about right swings a downward limb forward, positive
+   * bows an upward bone (spine/head) forward. Runs every standing frame
+   * after the mixer and before grip IK; the result is captured into the
+   * standing pose, so ragdoll release and recovery blend back to the
+   * seated/phone pose exactly.
+   */
+  private applyPoseOverlay(timeSec: number, trainSwayZ: number): void {
+    if (this.pose !== 'seated' && this.pose !== 'phone') return;
+    for (const name of [
+      'Spine1', 'Head',
+      'LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm',
+      'LeftUpLeg', 'LeftLeg', 'LeftFoot',
+      'RightUpLeg', 'RightLeg', 'RightFoot',
+    ]) {
+      const bone = this.bones.get(name);
+      const base = this.basePose.get(name);
+      if (bone && base) bone.quaternion.copy(base);
+    }
+    this.group.updateMatrixWorld(true);
+    const yaw = this.homeYaw;
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const up = new THREE.Vector3(0, 1, 0);
+    const variant = Math.abs(this.variantSeed) % 3;
+    const breathe = Math.sin(timeSec * 1.9 + this.variantSeed) * 0.015;
+
+    if (this.pose === 'phone') {
+      // Head bowed over the phone, both forearms raised in front; the
+      // grip IK afterwards overrides the gripping arm onto its ring.
+      this.rotateBoneWorld('Spine1', right, 0.1 + breathe);
+      this.rotateBoneWorld('Head', right, 0.42);
+      for (const side of ['Left', 'Right'] as const) {
+        this.rotateBoneWorld(`${side}Arm`, right, -0.55);
+        this.rotateBoneWorld(`${side}ForeArm`, right, -1.05);
+      }
+      return;
+    }
+
+    // Seated: thighs forward horizontal, calves hanging down, feet flat.
+    this.rotateBoneWorld('Spine1', right, 0.06 + breathe);
+    this.rotateBoneWorld('Spine1', forward, trainSwayZ * 0.1);
+    for (const side of ['Left', 'Right'] as const) {
+      const outward = side === 'Left' ? 1 : -1;
+      this.rotateBoneWorld(`${side}UpLeg`, right, -1.38);
+      this.rotateBoneWorld(`${side}UpLeg`, up, outward * 0.06);
+      this.rotateBoneWorld(`${side}Leg`, right, 1.34);
+      this.rotateBoneWorld(`${side}Foot`, right, -0.12);
+    }
+    if (variant === 0) {
+      // Looking at phone held over the lap.
+      this.rotateBoneWorld('Head', right, 0.45);
+      for (const side of ['Left', 'Right'] as const) {
+        this.rotateBoneWorld(`${side}Arm`, right, -0.5);
+        this.rotateBoneWorld(`${side}ForeArm`, right, -1.0);
+      }
+    } else if (variant === 1) {
+      // Hands resting on thighs, gaze forward.
+      this.rotateBoneWorld('Head', right, 0.1);
+      for (const side of ['Left', 'Right'] as const) {
+        this.rotateBoneWorld(`${side}Arm`, right, -0.62);
+        this.rotateBoneWorld(`${side}ForeArm`, right, -0.3);
+      }
+    } else {
+      // One hand gripping the seat edge, other on lap, looking aside.
+      this.rotateBoneWorld('Head', up, 0.35);
+      this.rotateBoneWorld('Head', right, 0.08);
+      this.rotateBoneWorld('LeftArm', forward, 0.55);
+      this.rotateBoneWorld('LeftArm', right, -0.15);
+      this.rotateBoneWorld('LeftForeArm', right, -0.25);
+      this.rotateBoneWorld('RightArm', right, -0.62);
+      this.rotateBoneWorld('RightForeArm', right, -0.3);
+    }
   }
 
   private solveGripIk(strapAngle: number): void {
@@ -249,11 +389,14 @@ export class AraVisual {
     const target = new THREE.Vector3(point.x, point.y, point.z);
     this.group.updateMatrixWorld(true);
 
-    // Grip with the preferred arm if set, else whichever shoulder is
-    // closer to the handhold.
-    let side: 'Left' | 'Right' = this.gripSide ?? 'Left';
+    // Grip with the preferred arm if set; phone pose grips with the
+    // anatomical right hand (rig-viewer left, matching GripPoints'
+    // assignment estimate) while the other hand holds the phone;
+    // otherwise whichever shoulder is closer to the handhold.
+    let side: 'Left' | 'Right' =
+      this.gripSide ?? (this.pose === 'phone' ? 'Right' : 'Left');
     let bestDist = Infinity;
-    if (!this.gripSide) {
+    if (!this.gripSide && this.pose !== 'phone') {
       for (const s of ['Left', 'Right'] as const) {
         const arm = this.bones.get(`${s}Arm`);
         if (!arm) continue;
@@ -322,7 +465,11 @@ export class AraVisual {
       this.captureReference(reference);
       this.ragdollActive = true;
     }
-    this.group.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
+    this.group.position.set(
+      this.homePos.x,
+      this.homePos.y + this.poseOffsetY,
+      this.homePos.z,
+    );
     this.group.rotation.set(0, this.homeYaw, 0);
     this.group.updateMatrixWorld(true);
 
@@ -380,7 +527,11 @@ export class AraVisual {
     // afterwards, leaving limbs scrambled after recovery.)
     // The Idle clip is not advanced during recovery, so its phase
     // resumes exactly at the captured standing pose.
-    this.group.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
+    this.group.position.set(
+      this.homePos.x,
+      this.homePos.y + this.poseOffsetY,
+      this.homePos.z,
+    );
     this.group.rotation.set(0, this.homeYaw, trainSwayZ * 0.05);
     this.lastIdleTime = timeSec;
     for (const bone of this.bones.values()) {

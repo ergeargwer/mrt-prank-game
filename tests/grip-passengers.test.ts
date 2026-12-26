@@ -45,9 +45,12 @@ describe('grip assignment', () => {
       // only the centre-aisle idle slot has nothing in reach).
       const standing = layout.filter((s) => s.pose !== 'seated').length;
       expect(gripCount).toBeGreaterThanOrEqual(standing - 1);
-      // All four Ara passengers grip in every mode.
-      layout.forEach((_, idx) => {
-        if (araPassengerForIndex(idx)) expect(grips[idx]).not.toBeNull();
+      // Every standing Ara passenger grips except possibly the
+      // centre-aisle idle slot; seated Ara passengers never grip.
+      layout.forEach((slot, idx) => {
+        if (slot.pose !== 'seated' && slot.pose !== 'idle') {
+          expect(grips[idx], `idx ${idx} ${slot.pose}`).not.toBeNull();
+        }
       });
     }
   });
@@ -65,7 +68,7 @@ describe('grip assignment', () => {
         const rig = new PassengerRig(
           { x: slot.x, y: slot.y ?? 0, z: slot.z },
           slot.yaw,
-          ara ? 'idle' : slot.pose,
+          slot.pose,
           appearance,
           idx,
           ara,

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { StaticColliderSpec } from '../types';
 import {
   POLE_COORDS,
@@ -6,6 +7,18 @@ import {
   STRAP_RAIL_ZS,
   STRAP_XS,
 } from '../passengers/GripPoints';
+import {
+  ceilingVentTexture,
+  extinguisherLabelTexture,
+  floorTexture,
+  ledTexture,
+  posterTexture,
+  routeMapTexture,
+  signTexture,
+  wallPanelTexture,
+  windowGlassTexture,
+  type SignKind,
+} from './carriageTextures';
 
 export interface MrtSceneContext {
   scene: THREE.Scene;
@@ -24,6 +37,116 @@ const CAR_HEIGHT = 2.38;
 const TUNNEL_SPAN = 48;
 const TUNNEL_PILLAR_COUNT = 16;
 
+/** Clone `geo` transformed into place, for merging into one draw call. */
+function placed(
+  geo: THREE.BufferGeometry,
+  x: number,
+  y: number,
+  z: number,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+): THREE.BufferGeometry {
+  const g = geo.clone();
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+    new THREE.Vector3(1, 1, 1),
+  );
+  g.applyMatrix4(m);
+  return g;
+}
+
+function box(w: number, h: number, d: number): THREE.BoxGeometry {
+  return new THREE.BoxGeometry(w, h, d);
+}
+
+function roundedRectShape(w: number, h: number, r: number): THREE.Shape {
+  const s = new THREE.Shape();
+  const x = -w / 2;
+  const y = -h / 2;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y);
+  s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r);
+  s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h);
+  s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r);
+  s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+
+/** Flat rounded-rect frame (outer shape with a rounded-rect hole). */
+function frameGeometry(w: number, h: number, r: number, border: number): THREE.BufferGeometry {
+  const shape = roundedRectShape(w, h, r);
+  const hole = roundedRectShape(w - border * 2, h - border * 2, Math.max(0.02, r - border));
+  shape.holes.push(new THREE.Path(hole.getPoints(24)));
+  return new THREE.ShapeGeometry(shape, 24);
+}
+
+function tube(points: Array<[number, number, number]>, radius: number): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  return new THREE.TubeGeometry(curve, 24, radius, 10, false);
+}
+
+/** Fill a geometry with a single vertex colour (for merged multi-colour parts). */
+function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const color = new THREE.Color(hex);
+  const count = geo.attributes.position.count;
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+type Tex = THREE.CanvasTexture | null;
+/** Optional map props — avoids `map: undefined` warnings under Node tests. */
+const mapOnly = (t: Tex) => (t ? { map: t } : {});
+const mapEmissive = (t: Tex) => (t ? { map: t, emissiveMap: t } : {});
+
+/**
+ * One-piece moulded seat shell profile (reference photos: glossy teal
+ * shell, dished seat pan, rolled front edge, reclined back). Shape axes:
+ * x = depth from the wall (0..0.52), y = height. Extruded across the
+ * seat width, then rotated so depth runs along world z (toward +z);
+ * the front cutaway row reuses it rotated 180° with a truncated back.
+ */
+function seatShellGeometry(backTop: number, frontRow: boolean): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(0.1, 0.26);
+  s.lineTo(0.045, backTop * 0.72);
+  s.lineTo(0.075, backTop * 0.72 + 0.025); // groove across the outer back
+  s.lineTo(0.02, backTop * 0.72 + 0.05);
+  s.lineTo(0.01, backTop - 0.03);
+  s.quadraticCurveTo(0.01, backTop + 0.01, 0.07, backTop);
+  s.quadraticCurveTo(0.1, backTop - 0.02, 0.12, (backTop + 0.56) / 2);
+  s.quadraticCurveTo(0.14, 0.56, 0.19, 0.49);
+  s.quadraticCurveTo(0.23, 0.45, 0.3, 0.445); // seat-pan dish
+  s.quadraticCurveTo(0.42, 0.44, 0.495, 0.462); // front rise (seat top ≈ 0.46)
+  s.quadraticCurveTo(0.53, 0.455, 0.52, 0.4); // rolled front edge
+  s.lineTo(0.495, 0.33);
+  s.quadraticCurveTo(0.3, 0.275, 0.12, 0.26);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.44,
+    steps: 1,
+    bevelEnabled: true,
+    bevelThickness: 0.018,
+    bevelSize: 0.015,
+    bevelSegments: 2,
+    curveSegments: 12,
+  });
+  geo.translate(0, 0, -0.22);
+  geo.rotateY(-Math.PI / 2); // depth -> +z, width -> x
+  if (frontRow) geo.rotateY(Math.PI); // depth -> -z
+  return geo;
+}
+
 export function createMrtScene(): MrtSceneContext {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0f15);
@@ -35,110 +158,108 @@ export function createMrtScene(): MrtSceneContext {
   camera.position.copy(baseCamPos);
   camera.lookAt(baseLookAt);
 
-  // Lighting
-  const ambient = new THREE.AmbientLight(0xdce6f2, 0.65);
-  scene.add(ambient);
+  // Lighting — bright, even interior like the reference photos.
+  scene.add(new THREE.AmbientLight(0xe8f0f6, 0.85));
+  scene.add(new THREE.HemisphereLight(0xf5f9ff, 0x3a4652, 0.85));
 
-  const hemi = new THREE.HemisphereLight(0xf3f7ff, 0x263242, 0.8);
-  scene.add(hemi);
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);
+  keyLight.position.set(3.5, 4.5, 4.0);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.shadow.camera.near = 0.5;
+  keyLight.shadow.camera.far = 16;
+  keyLight.shadow.camera.left = -7.5;
+  keyLight.shadow.camera.right = 7.5;
+  keyLight.shadow.camera.top = 4;
+  keyLight.shadow.camera.bottom = -2;
+  keyLight.shadow.bias = -0.001;
+  scene.add(keyLight);
 
-  const keyLight1 = new THREE.DirectionalLight(0xffffff, 1.15);
-  keyLight1.position.set(3.5, 4.5, 4.0);
-  keyLight1.castShadow = true;
-  keyLight1.shadow.mapSize.set(1024, 1024);
-  keyLight1.shadow.camera.near = 0.5;
-  keyLight1.shadow.camera.far = 16;
-  keyLight1.shadow.camera.left = -7.5;
-  keyLight1.shadow.camera.right = 7.5;
-  keyLight1.shadow.camera.top = 4;
-  keyLight1.shadow.camera.bottom = -2;
-  keyLight1.shadow.bias = -0.001;
-  scene.add(keyLight1);
-
-  const fillLight = new THREE.DirectionalLight(0x9ec5ff, 0.45);
+  const fillLight = new THREE.DirectionalLight(0xbcd6f5, 0.4);
   fillLight.position.set(-4, 2.5, 3);
   scene.add(fillLight);
 
-  // Materials (Taipei MRT realistic palette)
-  const floorMat = new THREE.MeshStandardMaterial({
-    color: 0xc9cfd4,
-    roughness: 0.72,
-    metalness: 0.05,
+  // Materials (Taipei MRT palette from the reference photos)
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xe9edf0, roughness: 0.55, metalness: 0.05 });
+  const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x232a31, roughness: 0.5, metalness: 0.3 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0xe9eff4, roughness: 0.28, metalness: 0.35 });
+  const tealTrimMat = new THREE.MeshStandardMaterial({ color: 0x0e9aa8, roughness: 0.4, metalness: 0.05 });
+  const seatTealMat = new THREE.MeshPhysicalMaterial({
+    color: 0x1ac2d0, roughness: 0.26, metalness: 0.0, clearcoat: 0.7, clearcoatRoughness: 0.25,
   });
-  const aisleMat = new THREE.MeshStandardMaterial({
-    color: 0x9aa3ac,
-    roughness: 0.78,
-    metalness: 0.05,
+  const seatNavyMat = new THREE.MeshPhysicalMaterial({
+    color: 0x14356e, roughness: 0.26, metalness: 0.0, clearcoat: 0.7, clearcoatRoughness: 0.25,
   });
-  const yellowStripMat = new THREE.MeshStandardMaterial({
-    color: 0xf5be18,
-    roughness: 0.55,
-    metalness: 0.05,
-  });
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: 0xe6eaee,
-    roughness: 0.55,
-    metalness: 0.08,
-  });
-  const darkTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x2a333d,
-    roughness: 0.45,
-    metalness: 0.4,
-  });
-  const seatBlueMat = new THREE.MeshStandardMaterial({
-    color: 0x1659ad,
-    roughness: 0.42,
-    metalness: 0.08,
-  });
-  const seatDarkBlueMat = new THREE.MeshStandardMaterial({
-    color: 0x0f3f7d,
-    roughness: 0.5,
-    metalness: 0.1,
-  });
-  const steelMat = new THREE.MeshStandardMaterial({
-    color: 0xd8e0e6,
-    roughness: 0.22,
-    metalness: 0.88,
-  });
-  const strapBandMat = new THREE.MeshStandardMaterial({
-    color: 0x5c6873,
-    roughness: 0.65,
-  });
-  const strapRingMat = new THREE.MeshStandardMaterial({
-    color: 0xdbe5ee,
-    roughness: 0.35,
-    metalness: 0.1,
+  const pedestalMat = new THREE.MeshStandardMaterial({ color: 0x565f68, roughness: 0.7, metalness: 0.2 });
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0xd4dade, roughness: 0.35, metalness: 0.45 });
+  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xf5be18, roughness: 0.55, metalness: 0.05 });
+  const redMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd92b2b, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.3,
   });
   const ceilLightMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff, emissive: 0xeef6ff, emissiveIntensity: 1.6, roughness: 0.2,
+  });
+  const glassTex = windowGlassTexture();
+  if (glassTex) {
+    glassTex.wrapS = THREE.RepeatWrapping;
+    glassTex.wrapT = THREE.RepeatWrapping;
+    glassTex.repeat.set(0.55, 1.05);
+    glassTex.offset.set(0.5, 0.5);
+  }
+  const glassMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    emissive: 0xe8f3ff,
-    emissiveIntensity: 1.5,
-    roughness: 0.2,
-  });
-  const doorSilverMat = new THREE.MeshStandardMaterial({
-    color: 0xbac4cd,
-    roughness: 0.32,
-    metalness: 0.65,
-  });
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x9ec4db,
+    ...mapEmissive(glassTex),
+    emissive: 0x8fb6cc,
+    emissiveIntensity: glassTex ? 0.35 : 0,
     transparent: true,
-    opacity: 0.18,
-    roughness: 0.1,
-    metalness: 0.1,
+    opacity: 0.9,
+    roughness: 0.12,
+    metalness: 0.25,
+    side: THREE.DoubleSide,
+  });
+  const partitionGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xcfe4e2, transparent: true, opacity: 0.28, roughness: 0.08, metalness: 0.1,
+    side: THREE.DoubleSide,
   });
 
   const carGroup = new THREE.Group();
   scene.add(carGroup);
 
+  // Geometry buckets merged into one mesh per material (draw-call control).
+  const wallGeos: THREE.BufferGeometry[] = [];
+  const darkGeos: THREE.BufferGeometry[] = [];
+  const steelGeos: THREE.BufferGeometry[] = [];
+  const tealGeos: THREE.BufferGeometry[] = [];
+  const pedestalGeos: THREE.BufferGeometry[] = [];
+  const doorGeos: THREE.BufferGeometry[] = [];
+  const yellowGeos: THREE.BufferGeometry[] = [];
+  const glassGeos: THREE.BufferGeometry[] = [];
+  const partitionGeos: THREE.BufferGeometry[] = [];
+  const ceilLightGeos: THREE.BufferGeometry[] = [];
+
   const staticColliders: StaticColliderSpec[] = [];
 
-  // 1. Floor
-  const floorGeo = new THREE.BoxGeometry(CAR_HALF_LENGTH * 2, 0.2, CAR_HALF_WIDTH * 2);
-  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+  // ---- 1. Floor (collider unchanged) + textured floor plane ----
+  const floorMesh = new THREE.Mesh(
+    box(CAR_HALF_LENGTH * 2, 0.2, CAR_HALF_WIDTH * 2),
+    new THREE.MeshStandardMaterial({ color: 0x6b747d, roughness: 0.8 }),
+  );
   floorMesh.position.set(0, -0.1, 0);
-  floorMesh.receiveShadow = true;
   carGroup.add(floorMesh);
+
+  const floorPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(CAR_HALF_LENGTH * 2, CAR_HALF_WIDTH * 2),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      ...mapOnly(floorTexture()),
+      roughness: 0.42,
+      metalness: 0.08,
+    }),
+  );
+  floorPlane.rotation.x = -Math.PI / 2;
+  floorPlane.position.y = 0.002;
+  floorPlane.receiveShadow = true;
+  carGroup.add(floorPlane);
 
   staticColliders.push({
     center: { x: 0, y: -0.15, z: 0 },
@@ -147,45 +268,23 @@ export function createMrtScene(): MrtSceneContext {
     restitution: 0.12,
   });
 
-  // Aisle strip
-  const aisleMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(CAR_HALF_LENGTH * 2 - 0.3, 0.008, 1.15),
-    aisleMat,
-  );
-  aisleMesh.position.set(0, 0.004, 0);
-  aisleMesh.receiveShadow = true;
-  carGroup.add(aisleMesh);
+  // Front cutaway sill (low stub of the removed front wall)
+  wallGeos.push(placed(box(CAR_HALF_LENGTH * 2, 0.16, 0.08), 0, 0.08, CAR_HALF_WIDTH));
+  tealGeos.push(placed(box(CAR_HALF_LENGTH * 2, 0.035, 0.09), 0, 0.175, CAR_HALF_WIDTH));
 
-  // Door zone yellow safety lines
-  for (const dx of [-3.9, 3.9]) {
-    const warnLine = new THREE.Mesh(
-      new THREE.BoxGeometry(1.5, 0.01, 0.12),
-      yellowStripMat,
-    );
-    warnLine.position.set(dx, 0.006, -1.32);
-    carGroup.add(warnLine);
-
-    const warnLineFront = warnLine.clone();
-    warnLineFront.position.z = 1.32;
-    carGroup.add(warnLineFront);
-  }
-
-  // 2. Invisible physics walls for front cutaway + ceiling + back wall + both ends
-  // Back wall collider
+  // ---- 2. Containment colliders (unchanged) ----
   staticColliders.push({
     center: { x: 0, y: CAR_HEIGHT / 2, z: -CAR_HALF_WIDTH - 0.1 },
     halfExtents: { x: CAR_HALF_LENGTH + 0.2, y: CAR_HEIGHT / 2 + 0.2, z: 0.1 },
     friction: 0.5,
     restitution: 0.2,
   });
-  // Front cutaway invisible containment wall
   staticColliders.push({
     center: { x: 0, y: CAR_HEIGHT / 2, z: CAR_HALF_WIDTH + 0.1 },
     halfExtents: { x: CAR_HALF_LENGTH + 0.2, y: CAR_HEIGHT / 2 + 0.2, z: 0.1 },
     friction: 0.5,
     restitution: 0.2,
   });
-  // Left & Right end bulkhead colliders
   for (const sign of [-1, 1]) {
     staticColliders.push({
       center: { x: sign * (CAR_HALF_LENGTH + 0.1), y: CAR_HEIGHT / 2, z: 0 },
@@ -194,7 +293,6 @@ export function createMrtScene(): MrtSceneContext {
       restitution: 0.25,
     });
   }
-  // Ceiling collider
   staticColliders.push({
     center: { x: 0, y: CAR_HEIGHT + 0.15, z: 0 },
     halfExtents: { x: CAR_HALF_LENGTH + 0.2, y: 0.15, z: CAR_HALF_WIDTH + 0.2 },
@@ -202,243 +300,245 @@ export function createMrtScene(): MrtSceneContext {
     restitution: 0.1,
   });
 
-  // 3. Back Wall Visuals (with window cutouts & door bays)
-  // Lower back wall skirt
-  const backLower = new THREE.Mesh(
-    new THREE.BoxGeometry(CAR_HALF_LENGTH * 2, 0.92, 0.1),
-    wallMat,
+  // ---- 3. Back wall: lower panel, header, pillars, windows ----
+  wallGeos.push(placed(box(CAR_HALF_LENGTH * 2, 0.92, 0.1), 0, 0.46, -CAR_HALF_WIDTH - 0.05));
+  wallGeos.push(placed(box(CAR_HALF_LENGTH * 2, 0.5, 0.12), 0, 2.13, -CAR_HALF_WIDTH - 0.05));
+  // Teal stripe along the top of the wall (photo 1)
+  tealGeos.push(placed(box(CAR_HALF_LENGTH * 2, 0.07, 0.03), 0, 2.325, -CAR_HALF_WIDTH + 0.01));
+  // Stainless window-sill ledge
+  steelGeos.push(placed(box(CAR_HALF_LENGTH * 2, 0.035, 0.07), 0, 0.925, -CAR_HALF_WIDTH + 0.02));
+
+  const pillarXs = [-6.25, -4.75, -3.05, -0.95, 0.95, 3.05, 4.75, 6.25];
+  for (const px of pillarXs) {
+    wallGeos.push(placed(box(0.32, 1.02, 0.12), px, 1.4, -CAR_HALF_WIDTH - 0.05));
+  }
+
+  // Lower-wall panel overlay (seams + skirting)
+  const wallOverlay = new THREE.Mesh(
+    new THREE.PlaneGeometry(CAR_HALF_LENGTH * 2, 0.92),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff, ...mapOnly(wallPanelTexture()), roughness: 0.55, metalness: 0.05,
+    }),
   );
-  backLower.position.set(0, 0.46, -CAR_HALF_WIDTH - 0.05);
-  backLower.receiveShadow = true;
-  carGroup.add(backLower);
+  wallOverlay.position.set(0, 0.46, -CAR_HALF_WIDTH + 0.006);
+  wallOverlay.receiveShadow = true;
+  carGroup.add(wallOverlay);
 
-  // Upper back header above windows
-  const backUpper = new THREE.Mesh(
-    new THREE.BoxGeometry(CAR_HALF_LENGTH * 2, 0.5, 0.12),
-    wallMat,
-  );
-  backUpper.position.set(0, 2.13, -CAR_HALF_WIDTH - 0.05);
-  carGroup.add(backUpper);
-
-  // Wall pillars between windows & doors
-  const pillarPositions = [-6.25, -4.75, -3.05, -0.95, 0.95, 3.05, 4.75, 6.25];
-  for (const px of pillarPositions) {
-    const pillar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 1.02, 0.12),
-      wallMat,
-    );
-    pillar.position.set(px, 1.4, -CAR_HALF_WIDTH - 0.05);
-    carGroup.add(pillar);
-  }
-
-  // Windows along back wall
-  const windowCenterXs = [-5.5, -2.0, 0, 2.0, 5.5];
-  for (const wx of windowCenterXs) {
-    const wWidth = wx === 0 ? 1.58 : wx === -2.0 || wx === 2.0 ? 1.75 : 1.15;
-    const frameTop = new THREE.Mesh(
-      new THREE.BoxGeometry(wWidth + 0.06, 0.05, 0.13),
-      darkTrimMat,
-    );
-    frameTop.position.set(wx, 1.88, -CAR_HALF_WIDTH - 0.04);
-    carGroup.add(frameTop);
-
-    const frameBot = frameTop.clone();
-    frameBot.position.y = 0.92;
-    carGroup.add(frameBot);
-
-    const pane = new THREE.Mesh(
-      new THREE.PlaneGeometry(wWidth, 0.94),
-      glassMat,
-    );
-    pane.position.set(wx, 1.4, -CAR_HALF_WIDTH - 0.01);
-    carGroup.add(pane);
-  }
-
-  // Sliding passenger doors on back wall (x = -3.9 and +3.9)
-  for (const dx of [-3.9, 3.9]) {
-    const doorGroup = new THREE.Group();
-    doorGroup.position.set(dx, 0, -CAR_HALF_WIDTH - 0.02);
-
-    for (const side of [-0.36, 0.36]) {
-      const leaf = new THREE.Mesh(
-        new THREE.BoxGeometry(0.68, 1.92, 0.06),
-        doorSilverMat,
-      );
-      leaf.position.set(side, 0.96, 0);
-      doorGroup.add(leaf);
-
-      const dWin = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.65, 0.07),
-        glassMat,
-      );
-      dWin.position.set(side, 1.38, 0.01);
-      doorGroup.add(dWin);
-    }
-
-    // Route indicator LED above door
-    const ledBar = new THREE.Mesh(
-      new THREE.BoxGeometry(1.1, 0.11, 0.04),
-      new THREE.MeshStandardMaterial({
-        color: 0x1a2634,
-        emissive: 0x20a4f3,
-        emissiveIntensity: 0.75,
-      }),
-    );
-    ledBar.position.set(0, 2.06, 0.05);
-    doorGroup.add(ledBar);
-    carGroup.add(doorGroup);
-  }
-
-  // 4. End Bulkhead Doors (兩端車門 - x = -6.4 and +6.4)
-  for (const sign of [-1, 1]) {
-    const endGroup = new THREE.Group();
-    endGroup.position.set(sign * CAR_HALF_LENGTH, 0, 0);
-
-    // Side panels beside gangway door
-    for (const zs of [-0.95, 0.95]) {
-      const panel = new THREE.Mesh(
-        new THREE.BoxGeometry(0.1, CAR_HEIGHT, 1.0),
-        wallMat,
-      );
-      panel.position.set(0, CAR_HEIGHT / 2, zs);
-      endGroup.add(panel);
-    }
-    // Header
-    const header = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, 0.45, 0.92),
-      wallMat,
-    );
-    header.position.set(0, 2.15, 0);
-    endGroup.add(header);
-
-    // End gangway door
-    const gangDoor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 1.92, 0.88),
-      doorSilverMat,
-    );
-    gangDoor.position.set(0, 0.96, 0);
-    endGroup.add(gangDoor);
-
-    const gangWin = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, 0.72, 0.44),
-      darkTrimMat,
-    );
-    gangWin.position.set(0, 1.38, 0);
-    endGroup.add(gangWin);
-
-    // LED destination sign
-    const signBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 0.14, 0.76),
-      new THREE.MeshStandardMaterial({
-        color: 0x101820,
-        emissive: 0xff9f1c,
-        emissiveIntensity: 0.9,
-      }),
-    );
-    signBoard.position.set(-sign * 0.04, 2.1, 0);
-    endGroup.add(signBoard);
-
-    carGroup.add(endGroup);
-  }
-
-  // 5. Ad Lightboxes (發光廣告燈箱)
-  const adSpecs = [
-    { x: -2.0, color: 0x4cc9f0, accent: 0xf72585 },
-    { x: 0.0, color: 0xffbe0b, accent: 0x3a86ff },
-    { x: 2.0, color: 0x80ed99, accent: 0x22577a },
-    { x: -5.5, color: 0xff9f1c, accent: 0xffffff },
-    { x: 5.5, color: 0xb5179e, accent: 0x4cc9f0 },
+  // Windows: dark rounded frames + tinted glass + centre mullion
+  const windowSpecs: Array<{ x: number; w: number }> = [
+    { x: -5.5, w: 1.15 },
+    { x: -2.0, w: 1.75 },
+    { x: 0, w: 1.58 },
+    { x: 2.0, w: 1.75 },
+    { x: 5.5, w: 1.15 },
   ];
-  for (const ad of adSpecs) {
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(1.18, 0.32, 0.05),
-      darkTrimMat,
+  for (const win of windowSpecs) {
+    darkGeos.push(placed(frameGeometry(win.w + 0.1, 1.04, 0.13, 0.07), win.x, 1.4, -CAR_HALF_WIDTH + 0.005));
+    glassGeos.push(
+      placed(new THREE.ShapeGeometry(roundedRectShape(win.w, 0.94, 0.1), 24), win.x, 1.4, -CAR_HALF_WIDTH - 0.02),
     );
-    frame.position.set(ad.x, 2.1, -CAR_HALF_WIDTH + 0.02);
-    carGroup.add(frame);
-
-    const face = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.1, 0.24),
-      new THREE.MeshStandardMaterial({
-        color: ad.color,
-        emissive: ad.color,
-        emissiveIntensity: 0.72,
-        roughness: 0.3,
-      }),
-    );
-    face.position.set(ad.x, 2.1, -CAR_HALF_WIDTH + 0.048);
-    carGroup.add(face);
-
-    const badge = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.28, 0.14),
-      new THREE.MeshStandardMaterial({
-        color: ad.accent,
-        emissive: ad.accent,
-        emissiveIntensity: 0.65,
-      }),
-    );
-    badge.position.set(ad.x - 0.32, 2.1, -CAR_HALF_WIDTH + 0.052);
-    carGroup.add(badge);
+    steelGeos.push(placed(box(0.035, 0.94, 0.03), win.x, 1.4, -CAR_HALF_WIDTH + 0.01));
   }
 
-  // 6. Blue Seat Rows on Both Sides (藍色座椅排)
+  // ---- 4. Sliding doors on the back wall (x = ±3.9, leaf top 1.92) ----
+  const routeMapGeos: THREE.BufferGeometry[] = [];
+  const ledGeos: THREE.BufferGeometry[] = [];
+  for (const dx of [-3.9, 3.9]) {
+    for (const side of [-0.36, 0.36]) {
+      doorGeos.push(placed(box(0.68, 1.92, 0.06), dx + side, 0.96, -CAR_HALF_WIDTH - 0.02));
+      // Tall rounded door window with black rubber frame
+      darkGeos.push(placed(frameGeometry(0.46, 1.06, 0.16, 0.05), dx + side, 1.32, -CAR_HALF_WIDTH + 0.015));
+      darkGeos.push(
+        placed(new THREE.ShapeGeometry(roundedRectShape(0.4, 1.0, 0.14), 24), dx + side, 1.32, -CAR_HALF_WIDTH + 0.011),
+      );
+      glassGeos.push(
+        placed(new THREE.ShapeGeometry(roundedRectShape(0.38, 0.98, 0.13), 24), dx + side, 1.32, -CAR_HALF_WIDTH + 0.013),
+      );
+      // Leaf edge seal + kick plate
+      darkGeos.push(placed(box(0.03, 1.92, 0.02), dx + side + Math.sign(side) * 0.325, 0.96, -CAR_HALF_WIDTH + 0.012));
+      steelGeos.push(placed(box(0.6, 0.16, 0.015), dx + side, 0.1, -CAR_HALF_WIDTH + 0.015));
+    }
+    // Centre rubber seal where the leaves meet
+    darkGeos.push(placed(box(0.045, 1.92, 0.025), dx, 0.96, -CAR_HALF_WIDTH + 0.015));
+    // Yellow warning strip above the doorway
+    yellowGeos.push(placed(box(1.5, 0.055, 0.03), dx, 1.955, -CAR_HALF_WIDTH + 0.01));
+    // Route-map strip + LED next-station board
+    routeMapGeos.push(placed(new THREE.PlaneGeometry(1.72, 0.215), dx, 2.17, -CAR_HALF_WIDTH + 0.02));
+    ledGeos.push(placed(new THREE.PlaneGeometry(1.15, 0.1), dx, 2.02, -CAR_HALF_WIDTH + 0.02));
+    darkGeos.push(placed(box(1.78, 0.27, 0.03), dx, 2.17, -CAR_HALF_WIDTH - 0.005));
+    darkGeos.push(placed(box(1.21, 0.15, 0.03), dx, 2.02, -CAR_HALF_WIDTH - 0.005));
+  }
+
+  // ---- 5. End bulkheads with gangway doors ----
+  for (const sign of [-1, 1]) {
+    const ex = sign * CAR_HALF_LENGTH;
+    const inward = -sign; // direction toward car centre
+    for (const zs of [-0.95, 0.95]) {
+      wallGeos.push(placed(box(0.1, CAR_HEIGHT, 1.0), ex, CAR_HEIGHT / 2, zs));
+    }
+    wallGeos.push(placed(box(0.1, 0.45, 0.92), ex, 2.15, 0));
+    tealGeos.push(placed(box(0.03, 0.07, CAR_HALF_WIDTH * 2), ex + inward * 0.06, 2.325, 0));
+    // Gangway door + window + rubber bellows frame
+    doorGeos.push(placed(box(0.08, 1.92, 0.88), ex, 0.96, 0));
+    darkGeos.push(placed(frameGeometry(0.5, 0.82, 0.12, 0.05), ex + inward * 0.05, 1.36, 0, 0, inward * Math.PI / 2, 0));
+    darkGeos.push(
+      placed(new THREE.ShapeGeometry(roundedRectShape(0.44, 0.76, 0.11), 24), ex + inward * 0.042, 1.36, 0, 0, inward * Math.PI / 2, 0),
+    );
+    glassGeos.push(
+      placed(new THREE.ShapeGeometry(roundedRectShape(0.42, 0.74, 0.1), 24), ex + inward * 0.045, 1.36, 0, 0, inward * Math.PI / 2, 0),
+    );
+    for (const zs of [-0.5, 0.5]) {
+      darkGeos.push(placed(box(0.06, 2.0, 0.1), ex + inward * 0.03, 1.0, zs));
+    }
+    darkGeos.push(placed(box(0.06, 0.1, 1.1), ex + inward * 0.03, 1.98, 0));
+    // Door handle + LED destination board
+    steelGeos.push(placed(box(0.04, 0.3, 0.035), ex + inward * 0.07, 1.02, 0.32));
+    ledGeos.push(placed(new THREE.PlaneGeometry(0.8, 0.11), ex + inward * 0.07, 2.14, 0, 0, inward * Math.PI / 2, 0));
+    darkGeos.push(placed(box(0.04, 0.16, 0.86), ex + inward * 0.05, 2.14, 0));
+  }
+
+  // ---- 6. Ad poster frames above the windows (original artwork) ----
+  windowSpecs.forEach((win, i) => {
+    darkGeos.push(placed(box(1.26, 0.36, 0.04), win.x, 2.1, -CAR_HALF_WIDTH + 0.03));
+    const posterTex = posterTexture(i);
+    const poster = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.18, 0.3),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        ...mapEmissive(posterTex),
+        emissive: 0xffffff,
+        emissiveIntensity: 0.38,
+        roughness: 0.35,
+      }),
+    );
+    poster.position.set(win.x, 2.1, -CAR_HALF_WIDTH + 0.055);
+    carGroup.add(poster);
+  });
+
+  // ---- 7. Wall signs (priority / prohibitions / emergency / extinguisher) ----
+  const signPlanes = new Map<SignKind, THREE.BufferGeometry[]>();
+  const addSign = (kind: SignKind, x: number, y: number, w = 0.17, h = 0.21) => {
+    const list = signPlanes.get(kind) ?? [];
+    list.push(placed(new THREE.PlaneGeometry(w, h), x, y, -CAR_HALF_WIDTH + 0.065));
+    signPlanes.set(kind, list);
+  };
+  addSign('priority', -6.25, 1.52);
+  addSign('priority', 6.25, 1.52);
+  addSign('emergency', -4.75, 1.5);
+  addSign('emergency', 4.75, 1.5);
+  addSign('extinguisher', -3.05, 1.42);
+  addSign('extinguisher', 3.05, 1.42);
+  addSign('noFood', -0.95, 1.5);
+  addSign('noSmoking', 0.95, 1.5);
+  for (const [kind, geos] of signPlanes) {
+    const tex = signTexture(kind);
+    const mesh = new THREE.Mesh(
+      mergeGeometries(geos),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff, ...mapOnly(tex), roughness: 0.5,
+      }),
+    );
+    carGroup.add(mesh);
+  }
+
+  // ---- 8. Fire extinguishers beside the doors (red cylinder + hose) ----
+  const redGeos: THREE.BufferGeometry[] = [];
+  const hoseGeos: THREE.BufferGeometry[] = [];
+  const labelGeos: THREE.BufferGeometry[] = [];
+  for (const ex of [-3.05, 3.05]) {
+    const ez = -1.3;
+    redGeos.push(placed(new THREE.CylinderGeometry(0.075, 0.075, 0.42, 20), ex, 0.28, ez));
+    redGeos.push(placed(new THREE.CylinderGeometry(0.032, 0.075, 0.07, 20), ex, 0.525, ez));
+    darkGeos.push(placed(new THREE.CylinderGeometry(0.078, 0.082, 0.05, 20), ex, 0.045, ez));
+    steelGeos.push(placed(new THREE.CylinderGeometry(0.018, 0.018, 0.06, 10), ex, 0.585, ez));
+    steelGeos.push(placed(box(0.13, 0.018, 0.03), ex, 0.625, ez));
+    darkGeos.push(placed(box(0.1, 0.014, 0.024), ex + 0.01, 0.608, ez));
+    // Hose looping down the side + nozzle
+    hoseGeos.push(
+      tube(
+        [
+          [ex + 0.03, 0.6, ez],
+          [ex + 0.13, 0.52, ez + 0.03],
+          [ex + 0.14, 0.34, ez + 0.05],
+          [ex + 0.1, 0.2, ez + 0.06],
+        ],
+        0.014,
+      ),
+    );
+    hoseGeos.push(placed(new THREE.CylinderGeometry(0.012, 0.026, 0.09, 10), ex + 0.1, 0.15, ez + 0.06, 0.25, 0, 0));
+    // Instruction label facing the aisle
+    labelGeos.push(
+      placed(
+        new THREE.CylinderGeometry(0.077, 0.077, 0.24, 20, 1, true, -0.95, 1.9),
+        ex, 0.3, ez,
+      ),
+    );
+    // Wall bracket
+    steelGeos.push(placed(box(0.05, 0.05, 0.12), ex, 0.42, ez - 0.09));
+  }
+  carGroup.add(new THREE.Mesh(mergeGeometries(redGeos), redMat));
+  carGroup.add(new THREE.Mesh(mergeGeometries(hoseGeos), darkTrimMat));
+  const labelTex = extinguisherLabelTexture();
+  carGroup.add(
+    new THREE.Mesh(
+      mergeGeometries(labelGeos),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff, ...mapOnly(labelTex), roughness: 0.5, side: THREE.DoubleSide,
+      }),
+    ),
+  );
+
+  // ---- 9. Moulded teal seats + navy priority seats (colliders unchanged) ----
   const seatBays = [
     { x: -5.45, len: 1.45 },
     { x: 0.0, len: 5.2 },
     { x: 5.45, len: 1.45 },
   ];
+  const BACK_TOP = 0.96;
+  const FRONT_TOP = 0.68; // truncated back on the cutaway row (was backH 0.24)
+  const seatTransforms: Record<string, THREE.Matrix4[]> = {
+    tealBack: [], navyBack: [], tealFront: [], navyFront: [],
+  };
+  const dummy = new THREE.Object3D();
 
   for (const bay of seatBays) {
+    const seatCount = Math.round(bay.len / 0.52);
+    const pitch = bay.len / seatCount;
     for (const sideSign of [-1, 1]) {
       const seatZ = sideSign * 1.18;
       const isFront = sideSign > 0;
+      const backTop = isFront ? FRONT_TOP : BACK_TOP;
 
-      // Seat bench base
-      const bench = new THREE.Mesh(
-        new THREE.BoxGeometry(bay.len, 0.14, 0.48),
-        seatBlueMat,
-      );
-      bench.position.set(bay.x, 0.39, seatZ);
-      bench.castShadow = true;
-      bench.receiveShadow = true;
-      carGroup.add(bench);
-
-      // Pedestal under seat
-      const base = new THREE.Mesh(
-        new THREE.BoxGeometry(bay.len - 0.12, 0.32, 0.36),
-        seatDarkBlueMat,
-      );
-      base.position.set(bay.x, 0.16, seatZ + sideSign * 0.04);
-      carGroup.add(base);
-
-      // Backrest (lower on front cutaway side so camera stays clear)
-      const backH = isFront ? 0.24 : 0.5;
-      const backrest = new THREE.Mesh(
-        new THREE.BoxGeometry(bay.len, backH, 0.09),
-        seatBlueMat,
-      );
-      backrest.position.set(
-        bay.x,
-        0.44 + backH / 2,
-        seatZ + sideSign * 0.21,
-      );
-      carGroup.add(backrest);
-
-      // Stainless side dividers at ends of bay
+      // Recessed pedestal + stainless kick strip
+      pedestalGeos.push(placed(box(bay.len - 0.1, 0.3, 0.34), bay.x, 0.15, sideSign * 1.25));
+      steelGeos.push(placed(box(bay.len - 0.1, 0.07, 0.02), bay.x, 0.045, sideSign * 1.07));
+      // Teal end cheeks closing the bay (thin slice of the shell profile)
       for (const endSign of [-1, 1]) {
-        const div = new THREE.Mesh(
-          new THREE.BoxGeometry(0.03, 0.38, 0.44),
-          steelMat,
+        const cheek = seatShellGeometry(backTop, isFront);
+        cheek.applyMatrix4(
+          new THREE.Matrix4().compose(
+            new THREE.Vector3(bay.x + endSign * (bay.len / 2 - 0.02), 0, sideSign * 1.445),
+            new THREE.Quaternion(),
+            new THREE.Vector3(0.08, 1, 1),
+          ),
         );
-        div.position.set(
-          bay.x + endSign * (bay.len / 2 - 0.02),
-          0.56,
-          seatZ,
-        );
-        carGroup.add(div);
+        tealGeos.push(cheek);
       }
 
-      // Physics collider for seat row
+      for (let i = 0; i < seatCount; i++) {
+        const sx = bay.x - bay.len / 2 + pitch * (i + 0.5);
+        // Priority (navy) seats: the pair nearest each door in the end bays
+        const isPriority =
+          bay.x !== 0 && (bay.x < 0 ? i >= seatCount - 2 : i < 2);
+        dummy.position.set(sx, 0, sideSign * 1.445);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set((pitch - 0.035) / 0.476, 1, 1);
+        dummy.updateMatrix();
+        const key = `${isPriority ? 'navy' : 'teal'}${isFront ? 'Front' : 'Back'}`;
+        seatTransforms[key].push(dummy.matrix.clone());
+      }
+
+      // Physics collider for seat row (unchanged)
       staticColliders.push({
         center: { x: bay.x, y: 0.23, z: seatZ },
         halfExtents: { x: bay.len / 2, y: 0.23, z: 0.25 },
@@ -448,55 +548,126 @@ export function createMrtScene(): MrtSceneContext {
     }
   }
 
-  // Front cutaway floor trim rail
-  const frontCutawayTrim = new THREE.Mesh(
-    new THREE.BoxGeometry(CAR_HALF_LENGTH * 2, 0.08, 0.08),
-    darkTrimMat,
-  );
-  frontCutawayTrim.position.set(0, 0.04, CAR_HALF_WIDTH);
-  carGroup.add(frontCutawayTrim);
+  const seatMeshes: Array<[THREE.BufferGeometry, THREE.Material, THREE.Matrix4[]]> = [
+    [seatShellGeometry(BACK_TOP, false), seatTealMat, seatTransforms.tealBack],
+    [seatShellGeometry(BACK_TOP, false), seatNavyMat, seatTransforms.navyBack],
+    [seatShellGeometry(FRONT_TOP, true), seatTealMat, seatTransforms.tealFront],
+    [seatShellGeometry(FRONT_TOP, true), seatNavyMat, seatTransforms.navyFront],
+  ];
+  for (const [geo, mat, transforms] of seatMeshes) {
+    const inst = new THREE.InstancedMesh(geo, mat, transforms.length);
+    transforms.forEach((m, i) => inst.setMatrixAt(i, m));
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    carGroup.add(inst);
+  }
 
-  // 7. Ceiling & Ceiling Lights (車頂燈)
-  const ceilingShell = new THREE.Mesh(
-    new THREE.BoxGeometry(CAR_HALF_LENGTH * 2, 0.08, CAR_HALF_WIDTH * 1.4),
-    wallMat,
-  );
-  ceilingShell.position.set(0, CAR_HEIGHT + 0.04, -0.35);
-  carGroup.add(ceilingShell);
-
-  for (const lz of [-0.52, 0.35]) {
-    for (let lx = -5.0; lx <= 5.0; lx += 2.5) {
-      const lightPanel = new THREE.Mesh(
-        new THREE.BoxGeometry(2.1, 0.03, 0.24),
-        ceilLightMat,
+  // ---- 10. Glass partitions + curved grab rails at the door bays ----
+  for (const px of [-4.68, -2.66, 2.66, 4.68]) {
+    for (const sideSign of [-1, 1]) {
+      partitionGeos.push(placed(box(0.015, 1.26, 0.48), px, 0.99, sideSign * 1.19));
+      pedestalGeos.push(placed(box(0.04, 0.36, 0.5), px, 0.18, sideSign * 1.19));
+      // Stainless edge tube curving from floor to the wall over the glass
+      steelGeos.push(
+        tube(
+          [
+            [px, 0.04, sideSign * 0.94],
+            [px, 0.9, sideSign * 0.94],
+            [px, 1.48, sideSign * 0.96],
+            [px, 1.64, sideSign * 1.16],
+            [px, 1.66, sideSign * 1.42],
+          ],
+          0.017,
+        ),
       );
-      lightPanel.position.set(lx, CAR_HEIGHT - 0.01, lz);
-      carGroup.add(lightPanel);
+    }
+  }
+  // Curved grab rails flanking each back-wall door
+  for (const dx of [-3.9, 3.9]) {
+    for (const off of [-0.92, 0.92]) {
+      const gx = dx + off;
+      steelGeos.push(
+        tube(
+          [
+            [gx, 0.04, -1.04],
+            [gx, 0.9, -1.04],
+            [gx, 1.42, -1.06],
+            [gx, 1.58, -1.24],
+            [gx, 1.6, -1.42],
+          ],
+          0.017,
+        ),
+      );
     }
   }
 
-  // 8. Stainless Steel Handrails & Triangular Hand Straps (扶手桿 + 三角形吊環)
-  const railZs = STRAP_RAIL_ZS;
-  for (const rz of railZs) {
-    const hBar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.018, 0.018, CAR_HALF_LENGTH * 1.9, 12),
-      steelMat,
+  // ---- 11. Ceiling, light strips, AC vents ----
+  wallGeos.push(placed(box(CAR_HALF_LENGTH * 2, 0.08, 2.2), 0, CAR_HEIGHT + 0.04, -0.35));
+  // Front fascia + teal stripe on the cutaway ceiling edge
+  wallGeos.push(placed(box(CAR_HALF_LENGTH * 2, 0.14, 0.05), 0, CAR_HEIGHT - 0.03, 0.75));
+  tealGeos.push(placed(box(CAR_HALF_LENGTH * 2, 0.04, 0.055), 0, CAR_HEIGHT - 0.12, 0.75));
+  // Recessed centre panel
+  const ceilPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(CAR_HALF_LENGTH * 2, 1.05),
+    new THREE.MeshStandardMaterial({ color: 0xe8edf1, roughness: 0.6 }),
+  );
+  ceilPanel.rotation.x = Math.PI / 2;
+  ceilPanel.position.set(0, CAR_HEIGHT - 0.005, -0.35);
+  carGroup.add(ceilPanel);
+
+  for (const lz of [-0.92, 0.28]) {
+    for (let lx = -5.0; lx <= 5.01; lx += 2.5) {
+      pedestalGeos.push(placed(box(2.3, 0.025, 0.3), lx, CAR_HEIGHT - 0.008, lz));
+      ceilLightGeos.push(placed(box(2.2, 0.03, 0.24), lx, CAR_HEIGHT - 0.012, lz));
+    }
+  }
+  const ventTex = ceilingVentTexture();
+  for (const vz of [-1.28, 0.58]) {
+    const vent = new THREE.Mesh(
+      new THREE.PlaneGeometry(CAR_HALF_LENGTH * 2 - 0.4, 0.2),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff, ...mapOnly(ventTex), roughness: 0.6,
+      }),
     );
-    hBar.rotation.z = Math.PI / 2;
-    hBar.position.set(0, 2.02, rz);
-    carGroup.add(hBar);
+    vent.rotation.x = Math.PI / 2;
+    vent.position.set(0, CAR_HEIGHT - 0.006, vz);
+    carGroup.add(vent);
   }
 
-  // Vertical stanchion poles (positioned cleanly away from aisle passenger grid)
-  const poleCoords = POLE_COORDS;
-  for (const [px, pz] of poleCoords) {
-    const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.02, 0.02, CAR_HEIGHT, 12),
-      steelMat,
+  // ---- 12. Overhead rails, hangers, crossbars, stanchion poles ----
+  for (const rz of STRAP_RAIL_ZS) {
+    steelGeos.push(
+      placed(new THREE.CylinderGeometry(0.018, 0.018, CAR_HALF_LENGTH * 1.9, 12), 0, STRAP_PIVOT_Y, rz, 0, 0, Math.PI / 2),
     );
-    pole.position.set(px, CAR_HEIGHT / 2, pz);
-    pole.castShadow = true;
-    carGroup.add(pole);
+    // Rail ends curve up to the ceiling
+    for (const endSign of [-1, 1]) {
+      steelGeos.push(
+        tube(
+          [
+            [endSign * 5.95, STRAP_PIVOT_Y, rz],
+            [endSign * 6.18, STRAP_PIVOT_Y + 0.1, rz],
+            [endSign * 6.32, STRAP_PIVOT_Y + 0.28, rz],
+          ],
+          0.018,
+        ),
+      );
+    }
+    for (const hx of [-5.2, -2.6, 0, 2.6, 5.2]) {
+      steelGeos.push(
+        placed(new THREE.CylinderGeometry(0.011, 0.011, CAR_HEIGHT - STRAP_PIVOT_Y, 8), hx, (CAR_HEIGHT + STRAP_PIVOT_Y) / 2, rz),
+      );
+    }
+  }
+  for (const cx of [-2.6, 0, 2.6]) {
+    steelGeos.push(
+      placed(new THREE.CylinderGeometry(0.016, 0.016, 0.92, 10), cx, STRAP_PIVOT_Y, 0, Math.PI / 2, 0, 0),
+    );
+  }
+
+  for (const [px, pz] of POLE_COORDS) {
+    steelGeos.push(placed(new THREE.CylinderGeometry(0.02, 0.02, CAR_HEIGHT, 12), px, CAR_HEIGHT / 2, pz));
+    steelGeos.push(placed(new THREE.CylinderGeometry(0.045, 0.055, 0.035, 14), px, 0.018, pz));
+    steelGeos.push(placed(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12), px, CAR_HEIGHT - 0.03, pz));
 
     staticColliders.push({
       center: { x: px, y: CAR_HEIGHT / 2, z: pz },
@@ -506,52 +677,89 @@ export function createMrtScene(): MrtSceneContext {
     });
   }
 
-  // Triangular hand straps (hang from overhead rails & swing with acceleration!)
-  const strapPivots: THREE.Group[] = [];
-  for (const rz of railZs) {
-    for (const sx of STRAP_XS) {
-      const pivot = new THREE.Group();
-      pivot.position.set(sx, STRAP_PIVOT_Y, rz);
-
-      const strap = new THREE.Mesh(
-        new THREE.BoxGeometry(0.022, 0.215, 0.01),
-        strapBandMat,
-      );
-      strap.position.set(0, -0.1075, 0);
-      pivot.add(strap);
-
-      // Triangular ring formed by 3 thin segments
-      const triGroup = new THREE.Group();
-      triGroup.position.set(0, -0.255, 0);
-
-      const bottomBar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.11, 0.016, 0.016),
-        strapRingMat,
-      );
-      bottomBar.position.set(0, -0.055, 0);
-      triGroup.add(bottomBar);
-
-      for (const s of [-1, 1]) {
-        const leg = new THREE.Mesh(
-          new THREE.BoxGeometry(0.016, 0.115, 0.016),
-          strapRingMat,
-        );
-        leg.position.set(s * 0.026, -0.002, 0);
-        leg.rotation.z = s * 0.44;
-        triGroup.add(leg);
-      }
-
-      pivot.add(triGroup);
-      carGroup.add(pivot);
-      strapPivots.push(pivot);
-    }
+  // ---- 13. Triangular hand straps (one InstancedMesh, swings in update) ----
+  // Geometry is built around the rail pivot; the ring's bottom bar sits
+  // 0.31 m below it (y = 1.71), matching GripPoints.STRAP_GRIP_Y.
+  const strapGeo = mergeGeometries([
+    tinted(placed(box(0.026, 0.2, 0.009), 0, -0.1, 0), 0x4a5158), // band
+    tinted(placed(box(0.115, 0.019, 0.019), 0, -0.31, 0), 0xffffff), // bottom bar
+    tinted(placed(box(0.019, 0.128, 0.019), 0.026, -0.257, 0, 0, 0, 0.46), 0xffffff),
+    tinted(placed(box(0.019, 0.128, 0.019), -0.026, -0.257, 0, 0, 0, -0.46), 0xffffff),
+    tinted(placed(new THREE.SphereGeometry(0.013, 10, 8), 0, -0.205, 0), 0xffffff),
+    tinted(placed(new THREE.SphereGeometry(0.012, 10, 8), 0.052, -0.31, 0), 0xffffff),
+    tinted(placed(new THREE.SphereGeometry(0.012, 10, 8), -0.052, -0.31, 0), 0xffffff),
+  ]);
+  const strapData: Array<{ x: number; z: number }> = [];
+  for (const rz of STRAP_RAIL_ZS) {
+    for (const sx of STRAP_XS) strapData.push({ x: sx, z: rz });
   }
+  const strapMesh = new THREE.InstancedMesh(
+    strapGeo,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.05 }),
+    strapData.length,
+  );
+  const strapTeal = new THREE.Color(0x14b8c6);
+  const strapYellow = new THREE.Color(0xf5be18); // priority-seat area
+  strapData.forEach((s, i) => {
+    strapMesh.setColorAt(i, Math.abs(Math.abs(s.x) - 4.26) < 0.1 ? strapYellow : strapTeal);
+  });
+  if (strapMesh.instanceColor) strapMesh.instanceColor.needsUpdate = true;
+  carGroup.add(strapMesh);
 
-  // 9. Tunnel Flowing Lights & Pillars Outside Windows (窗外隧道流動光影)
+  // ---- 14. Merge the material buckets ----
+  const addMerged = (
+    geos: THREE.BufferGeometry[],
+    mat: THREE.Material,
+    opts: { cast?: boolean; receive?: boolean } = {},
+  ) => {
+    if (geos.length === 0) return;
+    // ExtrudeGeometry is non-indexed; unify before merging with boxes/tubes.
+    const unified = geos.some((g) => !g.index)
+      ? geos.map((g) => (g.index ? g.toNonIndexed() : g))
+      : geos;
+    const mesh = new THREE.Mesh(mergeGeometries(unified), mat);
+    mesh.castShadow = opts.cast ?? false;
+    mesh.receiveShadow = opts.receive ?? false;
+    carGroup.add(mesh);
+  };
+  addMerged(wallGeos, wallMat, { receive: true });
+  addMerged(darkGeos, darkTrimMat);
+  addMerged(steelGeos, steelMat, { cast: true });
+  addMerged(tealGeos, tealTrimMat);
+  addMerged(pedestalGeos, pedestalMat, { receive: true });
+  addMerged(doorGeos, doorMat, { receive: true });
+  addMerged(yellowGeos, yellowMat);
+  addMerged(glassGeos, glassMat);
+  addMerged(partitionGeos, partitionGlassMat);
+  addMerged(ceilLightGeos, ceilLightMat);
+
+  const routeTex = routeMapTexture();
+  carGroup.add(
+    new THREE.Mesh(
+      mergeGeometries(routeMapGeos),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff, ...mapEmissive(routeTex),
+        emissive: 0xffffff, emissiveIntensity: 0.3,
+        roughness: 0.4,
+      }),
+    ),
+  );
+  const ledTex = ledTexture('下一站  Next Station');
+  carGroup.add(
+    new THREE.Mesh(
+      mergeGeometries(ledGeos),
+      new THREE.MeshStandardMaterial({
+        color: 0x111111, ...mapEmissive(ledTex),
+        emissive: 0xffffff, emissiveIntensity: 0.9,
+        roughness: 0.4,
+      }),
+    ),
+  );
+
+  // ---- 15. Tunnel outside the windows (instanced, scrolls in update) ----
   const tunnelGroup = new THREE.Group();
   scene.add(tunnelGroup);
 
-  // Dark tunnel backdrop wall
   const tunnelBack = new THREE.Mesh(
     new THREE.PlaneGeometry(60, 8),
     new THREE.MeshBasicMaterial({ color: 0x0d121a }),
@@ -559,47 +767,68 @@ export function createMrtScene(): MrtSceneContext {
   tunnelBack.position.set(0, 1.5, -5.2);
   tunnelGroup.add(tunnelBack);
 
-  const tunnelSegments: THREE.Group[] = [];
-  const pillarGeo = new THREE.BoxGeometry(0.32, 4.6, 0.45);
-  const pillarMat = new THREE.MeshStandardMaterial({
-    color: 0x202a36,
-    roughness: 0.85,
-  });
-  const warmLightMat = new THREE.MeshBasicMaterial({ color: 0xffe4a0 });
-  const cyanStripMat = new THREE.MeshBasicMaterial({ color: 0x4cc9f0 });
-
+  const tunnelXs: number[] = [];
   for (let i = 0; i < TUNNEL_PILLAR_COUNT; i++) {
-    const seg = new THREE.Group();
-    const xPos = -TUNNEL_SPAN / 2 + (i / TUNNEL_PILLAR_COUNT) * TUNNEL_SPAN;
-    seg.position.set(xPos, 0, 0);
-
-    const tPillar = new THREE.Mesh(pillarGeo, pillarMat);
-    tPillar.position.set(0, 1.5, -3.1);
-    seg.add(tPillar);
-
-    // Bright horizontal tunnel light fixture
-    const lamp = new THREE.Mesh(
-      new THREE.BoxGeometry(0.9, 0.08, 0.08),
-      i % 2 === 0 ? warmLightMat : cyanStripMat,
-    );
-    lamp.position.set(1.2, 1.75, -3.6);
-    seg.add(lamp);
-
-    // Lower speed-streak conduit reflector
-    const streak = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 0.04, 0.04),
-      new THREE.MeshBasicMaterial({ color: 0x3b5370 }),
-    );
-    streak.position.set(1.4, 1.05, -4.1);
-    seg.add(streak);
-
-    tunnelGroup.add(seg);
-    tunnelSegments.push(seg);
+    tunnelXs.push(-TUNNEL_SPAN / 2 + (i / TUNNEL_PILLAR_COUNT) * TUNNEL_SPAN);
   }
+  const tunnelPillars = new THREE.InstancedMesh(
+    box(0.32, 4.6, 0.45),
+    new THREE.MeshStandardMaterial({ color: 0x202a36, roughness: 0.85 }),
+    TUNNEL_PILLAR_COUNT,
+  );
+  const tunnelLamps = new THREE.InstancedMesh(
+    box(0.9, 0.08, 0.08),
+    new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    TUNNEL_PILLAR_COUNT,
+  );
+  const tunnelStreaks = new THREE.InstancedMesh(
+    box(1.4, 0.04, 0.04),
+    new THREE.MeshBasicMaterial({ color: 0x3b5370 }),
+    TUNNEL_PILLAR_COUNT,
+  );
+  tunnelXs.forEach((_, i) => {
+    tunnelLamps.setColorAt(i, new THREE.Color(i % 2 === 0 ? 0xffe4a0 : 0x4cc9f0));
+  });
+  if (tunnelLamps.instanceColor) tunnelLamps.instanceColor.needsUpdate = true;
+  tunnelGroup.add(tunnelPillars, tunnelLamps, tunnelStreaks);
+
+  const syncTunnel = () => {
+    tunnelXs.forEach((x, i) => {
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(x, 1.5, -3.1);
+      dummy.updateMatrix();
+      tunnelPillars.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x + 1.2, 1.75, -3.6);
+      dummy.updateMatrix();
+      tunnelLamps.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x + 1.4, 1.05, -4.1);
+      dummy.updateMatrix();
+      tunnelStreaks.setMatrixAt(i, dummy.matrix);
+    });
+    tunnelPillars.instanceMatrix.needsUpdate = true;
+    tunnelLamps.instanceMatrix.needsUpdate = true;
+    tunnelStreaks.instanceMatrix.needsUpdate = true;
+  };
 
   let strapAngle = 0;
   let strapVel = 0;
   let shakeTime = 0;
+
+  const syncStraps = (timeMs: number) => {
+    strapData.forEach((s, i) => {
+      const phaseOffset = Math.sin(timeMs * 0.004 + i * 0.9) * 0.025;
+      dummy.position.set(s.x, STRAP_PIVOT_Y, s.z);
+      dummy.rotation.set(0, 0, strapAngle + phaseOffset);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      strapMesh.setMatrixAt(i, dummy.matrix);
+    });
+    strapMesh.instanceMatrix.needsUpdate = true;
+  };
+
+  syncTunnel();
+  syncStraps(0);
 
   return {
     scene,
@@ -612,24 +841,22 @@ export function createMrtScene(): MrtSceneContext {
       // Scroll tunnel segments opposite to train +X travel
       const metersPerSec = speedKmh / 3.6;
       const halfSpan = TUNNEL_SPAN / 2;
-      for (const seg of tunnelSegments) {
-        seg.position.x -= metersPerSec * dt;
-        if (seg.position.x < -halfSpan) {
-          seg.position.x += TUNNEL_SPAN;
-        } else if (seg.position.x > halfSpan) {
-          seg.position.x -= TUNNEL_SPAN;
+      for (let i = 0; i < tunnelXs.length; i++) {
+        tunnelXs[i] -= metersPerSec * dt;
+        if (tunnelXs[i] < -halfSpan) {
+          tunnelXs[i] += TUNNEL_SPAN;
+        } else if (tunnelXs[i] > halfSpan) {
+          tunnelXs[i] -= TUNNEL_SPAN;
         }
       }
+      syncTunnel();
 
       // Spring-damper swing for triangular hand straps
       const targetAngle = THREE.MathUtils.clamp(-accelGs * 0.55, -0.65, 0.65);
       const springForce = (targetAngle - strapAngle) * 28 - strapVel * 4.5;
       strapVel += springForce * dt;
       strapAngle += strapVel * dt;
-      for (let i = 0; i < strapPivots.length; i++) {
-        const phaseOffset = Math.sin(performance.now() * 0.004 + i * 0.9) * 0.025;
-        strapPivots[i].rotation.z = strapAngle + phaseOffset;
-      }
+      syncStraps(performance.now());
 
       // Camera forward lunge & shake on emergency brake + subtle train vibration
       shakeTime += dt * 42;
@@ -656,10 +883,12 @@ export function createMrtScene(): MrtSceneContext {
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.geometry.dispose();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
-          } else {
-            obj.material.dispose();
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            const std = m as THREE.MeshStandardMaterial;
+            std.map?.dispose();
+            std.emissiveMap?.dispose();
+            m.dispose();
           }
         }
       });

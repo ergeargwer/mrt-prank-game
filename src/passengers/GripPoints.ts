@@ -82,7 +82,7 @@ function shoulderEstimate(
   });
   // Phone pose: right hand holds the phone, only the left hand can grip.
   const shoulders =
-    slot.pose === 'phone' && !isAra ? [at(-offset)] : [at(-offset), at(offset)];
+    slot.pose === 'phone' ? [at(-offset)] : [at(-offset), at(offset)];
   return { shoulders, reach };
 }
 

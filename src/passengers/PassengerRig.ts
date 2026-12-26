@@ -451,6 +451,8 @@ export class PassengerRig {
           undefined,
           grip,
           araPassenger.gripSide ?? null,
+          pose,
+          araPassenger.index,
         )
       : null;
     if (this.araVisual) this.visualGroup.add(this.araVisual.group);

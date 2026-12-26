@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- Ara roster contact sheet. Serve repo root (python3 -m http.server) and open
+     /tools/passengers/contact-sheet.html ; headless:
+     chrome --headless=new --use-angle=swiftshader --window-size=2048,1980 \
+       --virtual-time-budget=60000 --screenshot=docs/screenshots/ara-roster-24.png \
+       http://localhost:8931/tools/passengers/contact-sheet.html -->
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;background:#dfe5ea;font-family:sans-serif}
+  #wrap{position:relative;width:2048px;height:1980px}
+  canvas{display:block}
+  .lbl{position:absolute;transform:translateX(-50%);font-size:26px;color:#223;
+       background:rgba(255,255,255,.75);padding:2px 10px;border-radius:8px;white-space:nowrap}
+  #title{position:absolute;top:14px;left:0;width:100%;text-align:center;font-size:34px;color:#223;font-weight:700}
+</style>
+<script type="importmap">{"imports":{
+  "three":"/node_modules/three/build/three.module.js",
+  "three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head><body><div id="wrap"><div id="title">Ara 乘客 24 人（spawn index 0–23，Idle 姿勢，相對身高）</div></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+const ROSTER = [
+  [0,'passenger-00','高中男'],[1,'passenger-01','高中女·坐'],[2,'passenger-02','年長男·坐'],
+  [3,'passenger-03','中年女·坐'],[4,'passenger-b','通勤男'],[5,'passenger-05','上班族男'],
+  [6,'wife','采吟'],[7,'passenger-07','上班女'],[8,'passenger-08','運動男'],
+  [9,'passenger-a','上班族女'],[10,'passenger-10','年長女·坐'],[11,'passenger-c','年長女'],
+  [12,'passenger-12','大學生男'],[13,'passenger-13','大學生女'],[14,'passenger-14','退休男·坐'],
+  [15,'passenger-15','上班族女2'],[16,'passenger-16','技師男'],[17,'passenger-17','中年上班女·坐'],
+  [18,'passenger-18','籃球青年'],[19,'passenger-19','休閒女'],[20,'passenger-20','中年休閒男'],
+  [21,'passenger-21','高中女2'],[22,'passenger-22','年長男2'],[23,'passenger-23','運動女']];
+const COLS=8, ROWS=3, DX=0.88, DY=2.18, W=2048, H=1980;
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
+renderer.setSize(W,H); renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15;
+document.getElementById('wrap').appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff,0x8a97a5,1.6));
+const sun=new THREE.DirectionalLight(0xffffff,2.2); sun.position.set(2,4,6); scene.add(sun);
+const fill=new THREE.DirectionalLight(0xdfeaff,0.9); fill.position.set(-3,2,5); scene.add(fill);
+// ground strips per row
+for(let r=0;r<ROWS;r++){
+  const g=new THREE.Mesh(new THREE.PlaneGeometry(COLS*DX,0.04),
+    new THREE.MeshBasicMaterial({color:0x9fb0bf}));
+  g.position.set((COLS-1)*DX/2,-r*DY-0.02,-0.3); scene.add(g);
+}
+const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+await Promise.all(ROSTER.map(async([idx,file,label],i)=>{
+  const gltf=await loader.loadAsync(`/public/models/${file}.glb`);
+  const col=i%COLS,row=Math.floor(i/COLS);
+  const root=gltf.scene;
+  root.position.set(col*DX,-row*DY,0);
+  scene.add(root);
+  const mixer=new THREE.AnimationMixer(root);
+  const idle=gltf.animations.find(a=>a.name==='Idle');
+  if(idle){ mixer.clipAction(idle).play(); mixer.update(0.4); }
+  const div=document.createElement('div'); div.className='lbl';
+  div.textContent=`${idx} ${label}`;
+  div.style.left=((col+0.5)/COLS*W)+'px';
+  div.style.top=(H-(row*DY+0.12)/ (ROWS*DY+0.35)*H - 8)+'px';
+  document.getElementById('wrap').appendChild(div);
+}));
+const camH=ROWS*DY+0.35, camW=camH*W/H;
+const camera=new THREE.OrthographicCamera(-camW/2,camW/2,camH/2,-camH/2,0.1,50);
+camera.position.set((COLS-1)*DX/2, camH/2-ROWS*DY+0.12, 10);
+camera.lookAt((COLS-1)*DX/2, camH/2-ROWS*DY+0.12, 0);
+renderer.render(scene,camera);
+document.title='READY';
+</script></body></html>
