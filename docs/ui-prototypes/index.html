@@ -40,6 +40,27 @@ body.modeA #leverbox{top:auto;height:33%;bottom:6px;width:250px}
 body.modeA #score{display:none} body.modeA #info{top:auto;bottom:36%}
 body.modeC #frame,body.modeC #tunnel,body.modeC #cctv{display:block}
 body.modeC #car{display:none} body.modeC #score{bottom:auto;top:16px;left:auto;right:255px;width:280px}
+
+/* B 已選定：飛機儀表風（深色金屬面板+鉚釘+LED） */
+body.modeB .panel{background:linear-gradient(180deg,#343b45,#161a20);border:2px solid #7d8896;
+ border-radius:12px;box-shadow:inset 0 1px 0 #9aa6b4,inset 0 -2px 6px #000,0 8px 18px rgba(0,0,0,.55);
+ background-image:radial-gradient(circle at 13px 13px,#c3ccd6 3px,#4a525e 4px,transparent 5px),
+ radial-gradient(circle at calc(100% - 13px) 13px,#c3ccd6 3px,#4a525e 4px,transparent 5px),
+ radial-gradient(circle at 13px calc(100% - 13px),#c3ccd6 3px,#4a525e 4px,transparent 5px),
+ radial-gradient(circle at calc(100% - 13px) calc(100% - 13px),#c3ccd6 3px,#4a525e 4px,transparent 5px),
+ repeating-linear-gradient(180deg,rgba(255,255,255,.045) 0 1px,transparent 1px 7px),
+ linear-gradient(180deg,#343b45,#161a20);color:#aeb9c6}
+body.modeB #info .big{color:#ffb020;font-family:ui-monospace,Menlo,monospace;text-shadow:0 0 9px rgba(255,176,32,.75)}
+body.modeB #speed{color:#40ff96;font-family:ui-monospace,Menlo,monospace;text-shadow:0 0 8px rgba(64,255,150,.8)}
+body.modeB #score{color:#aeb9c6} body.modeB #anger{color:#ffb020;font-family:ui-monospace,Menlo,monospace}
+#nextst{display:none;position:absolute;left:50%;top:49%;transform:translateX(-50%);
+ padding:12px 34px 12px 52px;font-size:30px;font-weight:800;color:#ffb020;
+ font-family:ui-monospace,Menlo,monospace;text-shadow:0 0 9px rgba(255,176,32,.75);
+ background:radial-gradient(circle at 26px 50%,#40ff96 6px,rgba(64,255,150,.25) 10px,transparent 12px),
+ linear-gradient(180deg,#343b45,#161a20);border:2px solid #7d8896;border-radius:999px;
+ box-shadow:inset 0 1px 0 #9aa6b4,0 8px 18px rgba(0,0,0,.55)}
+body.modeB #nextst{display:block}
+#quadB{display:none} body.modeB #quad{display:none} body.modeB #quadB{display:block}
 .hint{max-width:1280px;margin:10px auto;padding:0 16px;color:#b9c9de;font-size:17px;line-height:1.6}
 </style></head>
 <body class="modeB">
@@ -67,6 +88,7 @@ body.modeC #car{display:none} body.modeC #score{bottom:auto;top:16px;left:auto;r
    <div style="font-size:21px;line-height:1.7">分數 12,480<br><span style="color:#00e08a">前推加速 ↑</span><br>
      <span style="color:#ffaa3c">後拉煞車 ↓</span><br><span style="color:#ff6e6e">拉到底 = 緊急煞車</span></div>
  </div>
+ <div id="nextst">下一站：新埔</div>
  <div id="leverbox">
 <svg id="quad" viewBox="0 0 260 560" aria-label="飛機油門式主控制器">
 <defs>
@@ -98,15 +120,48 @@ body.modeC #car{display:none} body.modeC #score{bottom:auto;top:16px;left:auto;r
 <circle cx="140" cy="530" r="7" fill="#c8daf0"/>
 <text x="130" y="522" fill="#ffaa3c" font-size="14" font-weight="700" text-anchor="middle"></text>
 </svg>
+<svg id="quadB" viewBox="0 0 260 560" aria-label="飛機油門式主控制器 B">
+<defs>
+<linearGradient id="plateB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#39424e"/><stop offset=".5" stop-color="#22282f"/><stop offset="1" stop-color="#12161c"/></linearGradient>
+<linearGradient id="armB" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#454e59"/><stop offset=".32" stop-color="#d7e1ec"/><stop offset=".55" stop-color="#8b99a9"/><stop offset="1" stop-color="#39424d"/></linearGradient>
+<linearGradient id="gripB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#565e68"/><stop offset=".3" stop-color="#22262c"/><stop offset=".55" stop-color="#0c0e11"/><stop offset="1" stop-color="#2c3138"/></linearGradient>
+</defs>
+<rect x="4" y="4" width="252" height="552" rx="20" fill="url(#plateB)" stroke="#8b97a6" stroke-width="3"/>
+<rect x="12" y="12" width="236" height="536" rx="15" fill="none" stroke="#05070a" stroke-width="3"/>
+<g fill="#9aa6b4" stroke="#22282f" stroke-width="2"><circle cx="24" cy="24" r="7"/><circle cx="236" cy="24" r="7"/><circle cx="24" cy="536" r="7"/><circle cx="236" cy="536" r="7"/></g>
+<text x="130" y="38" fill="#eef3f8" font-size="22" font-weight="800" text-anchor="middle">主控制器</text>
+<text x="130" y="60" fill="#40ff96" font-size="15" font-weight="700" text-anchor="middle">前推加速 ▲</text>
+<path d="M112,66 L162,494" stroke="#060708" stroke-width="42" stroke-linecap="round"/>
+<path d="M112,66 L162,494" stroke="#1b1f25" stroke-width="32" stroke-linecap="round"/>
+<text x="52" y="77" fill="#40ff96" font-size="21" font-weight="800" font-family="monospace" text-anchor="end">P4</text><line x1="60" y1="70" x2="96" y2="70" stroke="#40ff96" stroke-width="5"/><text x="52" y="129" fill="#40ff96" font-size="21" font-weight="800" font-family="monospace" text-anchor="end">P3</text><line x1="60" y1="122" x2="102" y2="122" stroke="#40ff96" stroke-width="5"/><text x="52" y="182" fill="#40ff96" font-size="21" font-weight="800" font-family="monospace" text-anchor="end">P2</text><line x1="60" y1="175" x2="109" y2="175" stroke="#40ff96" stroke-width="5"/><text x="52" y="234" fill="#6ec8ff" font-size="21" font-weight="800" font-family="monospace" text-anchor="end">P1</text><line x1="60" y1="227" x2="115" y2="227" stroke="#6ec8ff" stroke-width="5"/><text x="52" y="287" fill="#f0f5fa" font-size="21" font-weight="800" font-family="monospace" text-anchor="end">N</text><line x1="60" y1="280" x2="121" y2="280" stroke="#f0f5fa" stroke-width="5"/><text x="52" y="339" fill="#ffc83c" font-size="21" font-weight="800" font-family="monospace" text-anchor="end">B1</text><line x1="60" y1="332" x2="127" y2="332" stroke="#ffc83c" stroke-width="5"/><text x="52" y="392" fill="#ff9628" font-size="21" font-weight="800" font-family="monospace" text-anchor="end">B2</text><line x1="60" y1="385" x2="134" y2="385" stroke="#ff9628" stroke-width="5"/><text x="52" y="444" fill="#ff6e28" font-size="21" font-weight="800" font-family="monospace" text-anchor="end">B3</text><line x1="60" y1="437" x2="140" y2="437" stroke="#ff6e28" stroke-width="5"/><text x="52" y="497" fill="#ff3c32" font-size="21" font-weight="800" font-family="monospace" text-anchor="end">EB</text><line x1="60" y1="490" x2="146" y2="490" stroke="#ff3c32" stroke-width="5"/>
+<g id="leverB">
+<polygon points="118,196 162,196 176,640 128,640" fill="url(#armB)" stroke="#1d232b" stroke-width="3"/>
+<line x1="140" y1="210" x2="152" y2="620" stroke="#eef4fb" stroke-width="5" opacity=".65"/>
+<g fill="#9aa6b4" stroke="#22282f" stroke-width="2"><circle cx="143" cy="270" r="8"/><circle cx="148" cy="400" r="8"/></g>
+<rect x="38" y="140" width="204" height="62" rx="31" fill="url(#gripB)" stroke="#050608" stroke-width="3"/>
+<line x1="52" y1="152" x2="52" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="65" y1="152" x2="65" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="78" y1="152" x2="78" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="91" y1="152" x2="91" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="104" y1="152" x2="104" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="117" y1="152" x2="117" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="130" y1="152" x2="130" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="143" y1="152" x2="143" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="156" y1="152" x2="156" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="169" y1="152" x2="169" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="182" y1="152" x2="182" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="195" y1="152" x2="195" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/><line x1="208" y1="152" x2="208" y2="198" stroke="#050608" stroke-width="4" opacity=".75"/>
+<rect x="58" y="147" width="164" height="10" rx="5" fill="#fff" opacity=".26"/>
+<ellipse cx="44" cy="171" rx="13" ry="24" fill="#a7b3c1" stroke="#22282f" stroke-width="2"/>
+<ellipse cx="236" cy="171" rx="13" ry="24" fill="#a7b3c1" stroke="#22282f" stroke-width="2"/>
+<rect x="110" y="122" width="60" height="24" rx="8" fill="#cd232d" stroke="#5a0a12" stroke-width="2"/>
+<text x="140" y="139" fill="#fff" font-size="14" font-weight="800" font-family="monospace" text-anchor="middle">TO/GA</text>
+</g>
+<circle cx="152" cy="505" r="40" fill="#262d36" stroke="#8b97a6" stroke-width="3"/>
+<circle cx="152" cy="505" r="24" fill="#46505c" stroke="#14181e" stroke-width="2"/>
+<circle cx="152" cy="505" r="10" fill="#c3ccd6" stroke="#22282f" stroke-width="2"/>
+<text x="130" y="546" fill="#ffaa3c" font-size="14" font-weight="700" text-anchor="middle">後拉煞車 ▼ 到底 EB</text>
+</svg>
 <div id="notch">P2</div></div>
 </div>
 <p class="hint">操作對應現有蓄力三鈕：握把離中立越遠＝蓄力越滿（P4 全力加速、B3 強力煞車），放開不回彈、維持檔位；拉到最底 EB＝現有緊急停止立即觸發。拖曳握把試試速度與怒氣變化。</p>
 <script>
 const quad=document.getElementById('quad'),lever=document.getElementById('lever');
+const quadB=document.getElementById('quadB'),leverB=document.getElementById('leverB');
 let pos=.25,speed=58,anger=46,drag=false,vel=0,lastT=0,lastPos=.25;
 const names=[[0,'P4'],[.125,'P3'],[.25,'P2'],[.375,'P1'],[.5,'N'],[.625,'B1'],[.75,'B2'],[.875,'B3'],[1,'EB']];
 function render(){
  lever.setAttribute('transform',`rotate(${-13+26*pos} 140 530)`);
+ leverB.setAttribute('transform',`translate(${(pos-.25)*44} ${(pos-.25)*420}) rotate(${-3+6*pos} 140 505)`);
  let n='EB';for(const[t,s]of names)if(pos>=t)n=s;
  document.getElementById('notch').textContent=n;
  document.getElementById('notch').style.color=n=='EB'?'#ff6e6e':n[0]=='P'?'#00e08a':n=='N'?'#fff':'#ffaa3c';
@@ -123,8 +178,18 @@ function setFromEvent(e){const r=quad.getBoundingClientRect();
  const now=performance.now();
  if(lastT)vel=(p-lastPos)/Math.max(1,now-lastT)*16;
  lastT=now;lastPos=p;pos=p;render();}
+
+function setFromEventB(e){const r=quadB.getBoundingClientRect();
+ const y=(e.clientY-r.top)/r.height*560;
+ let p=Math.min(1,Math.max(0,(y-70)/420));
+ for(const[t]of names)if(Math.abs(p-t)<.028)p=t;
+ const now=performance.now();
+ if(lastT)vel=(p-lastPos)/Math.max(1,now-lastT)*16;
+ lastT=now;lastPos=p;pos=p;render();}
+quadB.addEventListener('pointerdown',e=>{drag=true;vel=0;lastT=0;quadB.setPointerCapture(e.pointerId);setFromEventB(e);});
+addEventListener('pointermove',e=>{if(drag&&document.body.className=='modeB')setFromEventB(e);});
 quad.addEventListener('pointerdown',e=>{drag=true;vel=0;lastT=0;quad.setPointerCapture(e.pointerId);setFromEvent(e);});
-addEventListener('pointermove',e=>{if(drag)setFromEvent(e);});
+addEventListener('pointermove',e=>{if(drag&&document.body.className!='modeB')setFromEvent(e);});
 addEventListener('pointerup',()=>{drag=false;lastT=0;});
 setInterval(()=>{if(drag)return; // 慣性 + 檔位吸附
  pos=Math.min(1,Math.max(0,pos+vel));vel*=.80;
