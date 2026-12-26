@@ -22,13 +22,27 @@ describe('procedural MRT sound', () => {
   });
 
   it('VoAI voice clip catalog covers all categories', () => {
-    // Mandarin 8/6/6/6 + multilingual (taigi/en/ko) additions
-    expect(VOICE_CLIPS.hit.length).toBe(23);
-    expect(VOICE_CLIPS.sorry.length).toBe(15);
-    expect(VOICE_CLIPS.scream.length).toBe(8);
-    expect(VOICE_CLIPS.sheepish.length).toBe(8);
+    // 180 clips after the 2026-12-27 3x expansion (zh 108 / taigi
+    // 34 / en 30 / ko 8; Korean Gemini quota exhausted, compensated
+    // with extra zh/taigi/en lines).
+    expect(VOICE_CLIPS.hit.length).toBe(50);
+    expect(VOICE_CLIPS.sorry.length).toBe(31);
+    expect(VOICE_CLIPS.scream.length).toBe(20);
+    expect(VOICE_CLIPS.sheepish.length).toBe(20);
+    expect(VOICE_CLIPS.driver.length).toBe(18);
+    expect(VOICE_CLIPS.help.length).toBe(11);
+    expect(VOICE_CLIPS.excuse.length).toBe(17);
+    expect(VOICE_CLIPS.chat.length).toBe(7);
     expect(VOICE_CLIPS.announce.length).toBe(4);
     expect(VOICE_CLIPS.notice.length).toBe(2);
+    const allClips = Object.values(VOICE_CLIPS).flat();
+    expect(allClips.length).toBe(180);
+    // User-specified lines exist in multiple voices.
+    for (const line of ['駕駛技術太差了吧！', '我要投訴！', '幫我打119！',
+      '借過借過！', '不要擋在出入口！', '閃一下！']) {
+      expect(allClips.filter((c) => c.text === line).length)
+        .toBeGreaterThanOrEqual(2);
+    }
     for (const clips of Object.values(VOICE_CLIPS)) {
       for (const c of clips) {
         expect(c.file.endsWith('.mp3')).toBe(true);

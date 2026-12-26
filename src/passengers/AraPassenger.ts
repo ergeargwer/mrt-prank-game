@@ -450,6 +450,59 @@ export class AraVisual {
     this.solveGripIk(strapAngle);
   }
 
+  /**
+   * Seat-search scan just inside the door: head sweeps left-right
+   * over the seat rows, torso turns with it; at the end, a nod when
+   * a seat was found, a shrug when the car is full. progress 0..1.
+   */
+  updateSeatScan(timeSec: number, progress: number, found: boolean): void {
+    if (!this.ready) return;
+    this.ragdollActive = false;
+    this.recoverFrom = null;
+    this.palmWorldPos = null;
+    this.group.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
+    this.group.rotation.set(0, this.homeYaw, 0);
+    if (this.mixer) {
+      const dt =
+        this.lastIdleTime === null
+          ? 0
+          : THREE.MathUtils.clamp(timeSec - this.lastIdleTime, 0, 0.1);
+      this.mixer.update(dt);
+    }
+    this.lastIdleTime = timeSec;
+    for (const name of [
+      'Spine1', 'Head',
+      'LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm',
+    ]) {
+      const bone = this.bones.get(name);
+      const base = this.basePose.get(name);
+      if (bone && base) bone.quaternion.copy(base);
+    }
+    this.group.updateMatrixWorld(true);
+    const yaw = this.homeYaw;
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const forward = forwardAxis(yaw);
+    // Two full head sweeps across the car, easing out at the end.
+    const sweep = Math.sin(progress * Math.PI * 3.2) * 0.85;
+    const settle = Math.max(0, (progress - 0.78) / 0.22);
+    this.rotateBoneWorld('Head', upAxis(), sweep * (1 - settle * 0.7));
+    this.rotateBoneWorld('Spine1', upAxis(), sweep * 0.35);
+    // Slight rise on tiptoes to see over heads mid-scan.
+    this.group.position.y = this.homePos.y + Math.sin(Math.min(1, progress) * Math.PI) * 0.025;
+    if (found) {
+      // Nod toward the seat.
+      this.rotateBoneWorld('Head', right, Math.sin(settle * Math.PI) * 0.28);
+    } else {
+      // Shrug: shoulders up, palms out — no seat, stand then.
+      const shrug = Math.sin(settle * Math.PI);
+      this.rotateBoneWorld('LeftArm', forward, -0.85 * shrug);
+      this.rotateBoneWorld('RightArm', forward, 0.85 * shrug);
+      this.rotateBoneWorld('LeftForeArm', right, -0.5 * shrug);
+      this.rotateBoneWorld('RightForeArm', right, -0.5 * shrug);
+      this.rotateBoneWorld('Head', right, 0.18 * shrug);
+    }
+  }
+
   /** Move the home slot (boarding/alighting walk drives this). */
   setHome(pos: Vec3, yaw: number): void {
     this.homePos = { ...pos };

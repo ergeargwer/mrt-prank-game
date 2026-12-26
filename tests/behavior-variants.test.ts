@@ -85,4 +85,43 @@ describe('150 behaviour variants', () => {
     pm.clear();
     world.dispose();
   }, 30000);
+
+  it('seats fill first and boarders scan for a seat', async () => {
+    const world = await createPhysicsWorld('rapier');
+    const pm = new PassengerManager(world);
+    // 16 onboard: 9 of the 11 seated slots are in the first 16.
+    pm.spawnPassengers(16, mulberry32(7));
+    let stats = pm.getBehaviorStats();
+    expect(stats.seatedCount).toBe(9);
+    expect(stats.seatedSlots).toBe(11);
+    // Four boarders, nobody alights: the 2 free seats (slots 17, 22)
+    // must be taken by boarders who scanned for them.
+    pm.beginExchange(
+      {
+        stationIndex: 5,
+        alightIds: [],
+        boardIds: [60, 61, 62, 63],
+        onboardBefore: 16,
+        onboardAfter: 20,
+      },
+      mulberry32(9),
+    );
+    stats = pm.getBehaviorStats();
+    expect(stats.seatSearch.searched).toBe(4);
+    expect(stats.seatSearch.found).toBe(2);
+    expect(stats.seatSearch.failed).toBe(4 - stats.seatSearch.found);
+    // Walk + scan completes; all 11 seats occupied.
+    for (let i = 0; i < 60 * 30 && pm.isExchanging(); i++) {
+      pm.updatePreStep(1 / 60, 0);
+      world.step(1 / 60);
+      pm.updatePostStep(1 / 60);
+    }
+    expect(pm.isExchanging()).toBe(false);
+    stats = pm.getBehaviorStats();
+    expect(stats.onboard).toBe(20);
+    expect(stats.seatedCount).toBe(11);
+    expect(stats.seatedRatio).toBeCloseTo(0.55, 3);
+    pm.clear();
+    world.dispose();
+  }, 30000);
 });

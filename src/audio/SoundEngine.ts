@@ -19,6 +19,8 @@
  * AudioContext starts only after the first user interaction (browser
  * autoplay policy). Mute/volume persist in localStorage.
  */
+import { VOICE_CLIPS } from './voiceClips';
+
 
 export interface SoundSettings {
   muted: boolean;
@@ -135,9 +137,10 @@ export function pickCollisionLines(rng: () => number = Math.random): {
 }
 
 /**
- * Pre-generated voice clips (2026-12-27 Mandarin VoAI; multilingual
- * pack: Taigi via VoAI Mosa model, English via VoAI 英文 style +
- * Gemini TTS, Korean via Gemini TTS — VoAI has no Korean voices).
+ * Pre-generated voice clips, 180 lines (2026-12-27 3x expansion:
+ * Mandarin VoAI, Taigi via VoAI Mosa model, English via VoAI 英文
+ * style + Gemini TTS, Korean via Gemini TTS — VoAI has no Korean
+ * voices; catalog auto-generated in voiceClips.ts from manifest).
  * Files in public/audio/voices/ (+ taigi/ en/ ko/), manifest there.
  * Collision/scream/
  * sheepish lines prefer these clips; SpeechSynthesis is the fallback
@@ -171,80 +174,7 @@ export function voiceLangWeights(
   }
   return { zh: 55, taigi: 25, en: 10, ko: 10 };
 }
-export const VOICE_CLIPS: Record<string, readonly VoiceClip[]> = {
-  hit: [
-    { file: 'hit-01.mp3', text: '你撞到我了啦！' },
-    { file: 'hit-02.mp3', text: '要死了啦，站好一點！' },
-    { file: 'hit-03.mp3', text: '小心一點啦！' },
-    { file: 'hit-04.mp3', text: '欸！你踩到我的腳了！' },
-    { file: 'hit-05.mp3', text: '哎喲喂呀，痛死我了！' },
-    { file: 'hit-06.mp3', text: '先生，你撞到人了！' },
-    { file: 'hit-07.mp3', text: '我的包包被你壓到了啦！' },
-    { file: 'hit-08.mp3', text: '吼，怎麼開車的啦！' },
-    { file: 'taigi/hit-01.mp3', text: '你撞著我啦！', lang: 'taigi', translation: '你撞到我了！' },
-    { file: 'taigi/hit-02.mp3', text: '哎喲，痛死人！', lang: 'taigi', translation: '哎喲，好痛啊！' },
-    { file: 'taigi/hit-03.mp3', text: '細膩一點啦！', lang: 'taigi', translation: '小心一點啦！' },
-    { file: 'taigi/hit-04.mp3', text: '你踏著我的跤啦！', lang: 'taigi', translation: '你踩到我的腳了！' },
-    { file: 'taigi/hit-05.mp3', text: '我的骨頭欲散去啦！', lang: 'taigi', translation: '我的骨頭都要散了！' },
-    { file: 'en/hit-01.mp3', text: 'Hey, watch it!', lang: 'en', translation: '嘿，小心點！' },
-    { file: 'en/hit-02.mp3', text: 'Ow! You stepped on my foot!', lang: 'en', translation: '哎喲！你踩到我的腳了！' },
-    { file: 'en/hit-03.mp3', text: 'Hey, careful!', lang: 'en', translation: '嘿，小心！' },
-    { file: 'en/hit-04.mp3', text: 'Whoa, easy there!', lang: 'en', translation: '哇，慢一點！' },
-    { file: 'en/hit-05.mp3', text: 'My bag! Watch out!', lang: 'en', translation: '我的包包！小心！' },
-    { file: 'ko/hit-01.mp3', text: '아이고! 조심하세요!', lang: 'ko', translation: '哎喲！小心一點！' },
-    { file: 'ko/hit-02.mp3', text: '아야! 발 밟았어요!', lang: 'ko', translation: '哎呀！踩到我的腳了！' },
-    { file: 'ko/hit-03.mp3', text: '어머, 깜짝이야!', lang: 'ko', translation: '哎呀，嚇我一跳！' },
-    { file: 'ko/hit-04.mp3', text: '저기요, 조심 좀 하세요!', lang: 'ko', translation: '那個，請小心一點！' },
-    { file: 'ko/hit-05.mp3', text: '아고, 아파라!', lang: 'ko', translation: '哎喲，好痛！' },
-  ],
-  sorry: [
-    { file: 'sorry-01.mp3', text: '對不起！' },
-    { file: 'sorry-02.mp3', text: '不好意思，不好意思！' },
-    { file: 'sorry-03.mp3', text: '歹勢歹勢！' },
-    { file: 'sorry-04.mp3', text: '真的很抱歉，你還好嗎？' },
-    { file: 'sorry-05.mp3', text: '對不起對不起，我不是故意的！' },
-    { file: 'sorry-06.mp3', text: '哎呀，歹勢啦！' },
-    { file: 'taigi/sorry-01.mp3', text: '歹勢歹勢！', lang: 'taigi', translation: '不好意思！' },
-    { file: 'taigi/sorry-02.mp3', text: '歹勢啦，我毋是故意的！', lang: 'taigi', translation: '對不起，我不是故意的！' },
-    { file: 'taigi/sorry-03.mp3', text: '你有受傷無？', lang: 'taigi', translation: '你有沒有受傷？' },
-    { file: 'en/sorry-01.mp3', text: 'Sorry, sorry!', lang: 'en', translation: '對不起，對不起！' },
-    { file: 'en/sorry-02.mp3', text: 'Oh my god, are you okay?', lang: 'en', translation: '天啊，你還好嗎？' },
-    { file: 'en/sorry-03.mp3', text: "My bad, I'm so sorry!", lang: 'en', translation: '我的錯，真的很抱歉！' },
-    { file: 'ko/sorry-01.mp3', text: '죄송합니다!', lang: 'ko', translation: '對不起！' },
-    { file: 'ko/sorry-02.mp3', text: '괜찮으세요? 죄송해요!', lang: 'ko', translation: '你還好嗎？對不起！' },
-    { file: 'ko/sorry-03.mp3', text: '미안해요, 일부러 그런 거 아니에요!', lang: 'ko', translation: '抱歉，我不是故意的！' },
-  ],
-  scream: [
-    { file: 'scream-01.mp3', text: '啊——！' },
-    { file: 'scream-02.mp3', text: '哇啊！要跌倒了！' },
-    { file: 'scream-03.mp3', text: '救命啊！' },
-    { file: 'scream-04.mp3', text: '啊！我的手機！' },
-    { file: 'scream-05.mp3', text: '天啊，煞車也太急了吧！' },
-    { file: 'scream-06.mp3', text: '媽媽——！' },
-    { file: 'taigi/scream-01.mp3', text: '哎喲，徛袂穩啦！', lang: 'taigi', translation: '哎喲，站不穩啦！' },
-    { file: 'en/scream-01.mp3', text: "Ahh, I'm falling!", lang: 'en', translation: '啊，我要跌倒了！' },
-  ],
-  sheepish: [
-    { file: 'sheepish-01.mp3', text: '唉，真是的，丟臉死了。' },
-    { file: 'sheepish-02.mp3', text: '咳咳，沒事沒事。' },
-    { file: 'sheepish-03.mp3', text: '哎喲，骨頭都要散了。' },
-    { file: 'sheepish-04.mp3', text: '好啦好啦，我站穩了啦。' },
-    { file: 'sheepish-05.mp3', text: '真是的，嚇我一跳。' },
-    { file: 'sheepish-06.mp3', text: '唉，年紀大了站不穩。' },
-    { file: 'taigi/sheepish-01.mp3', text: '無代誌無代誌，我徛好矣！', lang: 'taigi', translation: '沒事沒事，我站好了！' },
-    { file: 'en/sheepish-01.mp3', text: "I'm fine, I'm fine.", lang: 'en', translation: '我沒事，我沒事。' },
-  ],
-  announce: [
-    { file: 'announce-01.mp3', text: '下一站，台北車站。' },
-    { file: 'announce-02.mp3', text: '下一站，西門。' },
-    { file: 'announce-03.mp3', text: '列車即將進站，請小心月台間隙。' },
-    { file: 'announce-04.mp3', text: '終點站，南港展覽館到了。' },
-  ],
-  notice: [
-    { file: 'notice-01.mp3', text: '請緊握扶手，站穩踏階。' },
-    { file: 'notice-02.mp3', text: '車廂內請勿奔跑，謝謝合作。' },
-  ],
-};
+export { VOICE_CLIPS } from './voiceClips';
 
 export function pickVoiceClip(
   category: string, rng: () => number = Math.random, hint?: VoiceHint,
@@ -828,6 +758,31 @@ export class SoundEngine {
     if (!clip) return null;
     void this.playVoiceClip(clip);
     return clip.text;
+  }
+
+  private lastCategoryVoiceAt = new Map<string, number>();
+
+  /**
+   * One line from a voice category (driver complaints, help calls,
+   * excuse-me while boarding, ambient chat mutters...). Throttled
+   * per category; returns subtitle text + translation for bubbles.
+   */
+  categoryVoice(
+    category: string,
+    hint?: VoiceHint,
+    throttleMs = 6000,
+    delaySec = 0,
+  ): { text: string; translation?: string } | null {
+    if (this.settings.muted || typeof window === 'undefined') return null;
+    const now = performance.now();
+    if (now - (this.lastCategoryVoiceAt.get(category) ?? -Infinity) < throttleMs) {
+      return null;
+    }
+    const clip = pickVoiceClip(category, Math.random, hint);
+    if (!clip) return null;
+    this.lastCategoryVoiceAt.set(category, now);
+    void this.playVoiceClip(clip, delaySec);
+    return { text: clip.text, translation: clip.translation };
   }
 
   /** Test/headless hook: collision voice throttle state. */

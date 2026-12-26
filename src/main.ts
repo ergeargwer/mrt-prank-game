@@ -111,6 +111,8 @@ async function bootstrap() {
   } as const;
   let phaseTimer = 0;
   let dwellTimer = 0;
+  let chatTimer = 0;
+  let nextChatAt = 14 + Math.random() * 14;
   let pendingPlan: ExchangePlan | null = null;
   let recentAlighted: number[][] = [];
   const exchangeLog: Array<Record<string, unknown>> = [];
@@ -166,9 +168,24 @@ async function bootstrap() {
   const stepJourney = (dt: number) => {
     phaseTimer += dt;
     switch (journey.phase) {
-      case 'running':
+      case 'running': {
+        // Ambient passenger mutters while running.
+        chatTimer += dt;
+        if (chatTimer >= nextChatAt) {
+          chatTimer = 0;
+          nextChatAt = 16 + Math.random() * 16;
+          if (Math.random() < 0.65) {
+            const chat = sound.categoryVoice('chat', undefined, 14000);
+            if (chat) {
+              hud.spawnSpeechBubble(
+                window.innerWidth * (0.3 + Math.random() * 0.4),
+                window.innerHeight * 0.48, chat.text, 'apology', chat.translation);
+            }
+          }
+        }
         if (phaseTimer >= SEGMENT_SECONDS) beginArriving();
         break;
+      }
       case 'arriving': {
         const t = Math.min(1, phaseTimer / PHASE_SECONDS.arriving);
         game.speedKmh *= Math.max(0, 1 - dt * 1.4);
@@ -190,6 +207,16 @@ async function bootstrap() {
           dwellTimer = 0;
           if (pendingPlan) {
             passengerManager.beginExchange(pendingPlan);
+            // Boarding/alighting squeeze: excuse-me voices.
+            if (pendingPlan.boardIds.length + pendingPlan.alightIds.length >= 3
+              && Math.random() < 0.75) {
+              const excuse = sound.categoryVoice('excuse', undefined, 8000, 0.9);
+              if (excuse) {
+                window.setTimeout(() => hud.spawnSpeechBubble(
+                  window.innerWidth * (0.25 + Math.random() * 0.5),
+                  window.innerHeight * 0.5, excuse.text, 'apology', excuse.translation), 900);
+              }
+            }
             recentAlighted.push(pendingPlan.alightIds);
             if (recentAlighted.length > 3) recentAlighted.shift();
             exchangeLog.push({
@@ -311,8 +338,31 @@ async function bootstrap() {
     if (action === 'emergency') {
       sound.brakeSqueal(1);
       sound.scream(1);
+      // Passengers blame the driver; a bad pile-up calls for help.
+      const blame = sound.categoryVoice('driver', undefined, 9000, 1.3);
+      if (blame) {
+        window.setTimeout(() => hud.spawnSpeechBubble(
+          window.innerWidth * (0.35 + Math.random() * 0.3),
+          window.innerHeight * 0.42, blame.text, 'victim', blame.translation), 1300);
+      }
+      if (newlyKnocked >= 4) {
+        const help = sound.categoryVoice('help', undefined, 15000, 2.6);
+        if (help) {
+          window.setTimeout(() => hud.spawnSpeechBubble(
+            window.innerWidth * (0.3 + Math.random() * 0.4),
+            window.innerHeight * 0.55, help.text, 'victim', help.translation), 2600);
+        }
+      }
     } else if (action === 'decelerate') {
       sound.brakeSqueal(res.charge);
+      if (res.charge >= 0.75 && newlyKnocked >= 2) {
+        const blame = sound.categoryVoice('driver', undefined, 12000, 1.1);
+        if (blame) {
+          window.setTimeout(() => hud.spawnSpeechBubble(
+            window.innerWidth * (0.35 + Math.random() * 0.3),
+            window.innerHeight * 0.42, blame.text, 'victim', blame.translation), 1100);
+        }
+      }
     } else {
       sound.accelSurge(res.charge);
     }

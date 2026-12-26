@@ -79,6 +79,16 @@ interface WalkState {
   /** Pose/grip to assume on arrival (boarders). */
   finalPose: PoseType;
   finalGrip: GripAssignment | null;
+  /**
+   * Seat-search scan (boarders): pause just inside the door, head
+   * sweeping the seat rows before walking to the slot. `scanTotal`
+   * 0 = no scan (alighting / seat-fill walkers already inside).
+   */
+  scanTotal: number;
+  scanElapsed: number;
+  /** True when the scan found a seat (destination seated). */
+  scanFound: boolean;
+  scanDone: boolean;
 }
 
 interface ManagedPassenger {
@@ -144,8 +154,9 @@ const PART_KEYS: RagdollPartKey[] = [
 // ring or pole resists ~1.5-2x a free-standing passenger, seated most.
 
 /**
- * All 24 slots in the car (6 seated incl. 3 priority-bay seats at
- * |x| = 5.45, 18 standing). Hand-curated collision-free grid inside
+ * 40 slots in the car (11 seated incl. 3 priority-bay seats at
+ * |x| = 5.45, 29 standing; seated count raised 2026-12-27 so most
+ * passengers sit when seats are free — 盡量坐在位子上). Hand-curated collision-free grid inside
  * the aisle & door zones; bench centre |z| = 1.18, top y = 0.46,
  * seated root y = 0.01 puts the pelvis on the bench. Poles are at
  * (±2.6, ±0.52) and (0, ±0.82); seats occupy |z| >= 0.92. Standing
@@ -160,14 +171,14 @@ export const PASSENGER_SLOTS: PassengerSlotInfo[] = [
   { x: 1.55, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
   { x: -5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
   { x: -2.0, z: -0.44, yaw: 0, pose: 'grab' },
-  { x: -1.9, z: 0.42, yaw: Math.PI, pose: 'phone' },
-  { x: -0.95, z: -0.28, yaw: 0, pose: 'idle' },
+  { x: -2.45, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
+  { x: -0.2, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
   { x: -0.35, z: -0.44, yaw: 0, pose: 'grab' },
   { x: 0.55, z: 0.44, yaw: Math.PI, pose: 'grab' },
   { x: 1.0, z: -0.2, yaw: -Math.PI * 0.5, pose: 'phone' },
   { x: 5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
-  { x: 2.0, z: 0.44, yaw: Math.PI, pose: 'grab' },
-  { x: 3.2, z: -0.25, yaw: 0.4, pose: 'idle' },
+  { x: 2.45, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
+  { x: 2.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
   { x: 3.6, z: 0.44, yaw: Math.PI, pose: 'grab' },
   { x: 0.75, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
   { x: 5.0, z: 0.42, yaw: Math.PI, pose: 'grab' },
@@ -177,7 +188,7 @@ export const PASSENGER_SLOTS: PassengerSlotInfo[] = [
   { x: 2.55, z: 0.0, yaw: -Math.PI * 0.5, pose: 'phone' },
   { x: -3.3, z: -0.45, yaw: 0, pose: 'grab' },
   { x: 1.35, z: 0.45, yaw: Math.PI, pose: 'grab' },
-  { x: -0.15, z: 0.35, yaw: Math.PI * 0.85, pose: 'phone' },
+  { x: -0.9, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
   { x: 0.15, z: -0.35, yaw: -0.15, pose: 'idle' },
   // Rush-hour extra standing slots (25..40): second row against the
   // seat backs (|z| = 0.62) plus car-end spots, offset from row one.
@@ -259,6 +270,8 @@ export class PassengerManager {
   private elapsedSec = 0;
   private triggeredVariants = new Map<string, number>();
   private destinationCounts = new Map<DestinationKind, number>();
+  /** Seat-search outcomes across exchanges (headless verification). */
+  private seatSearchStats = { searched: 0, found: 0, failed: 0, filledFromStanding: 0 };
 
   private noteVariant(id: string): void {
     this.triggeredVariants.set(id, (this.triggeredVariants.get(id) ?? 0) + 1);
@@ -327,26 +340,48 @@ export class PassengerManager {
     slotIndices: number[],
     rng: Rng,
   ): Array<{ poolId: number; slotIndex: number; pose: PoseType; destination: DestinationKind }> {
-    // Preference-weighted greedy matching: elders/expectant passengers
-    // strongly prefer seats, students/tourists doors, office workers
-    // straps, etc. (BehaviorVariants.destinationWeights), with random
-    // jitter so boarding outcomes vary station to station. When seats
-    // are gone the same weights naturally spill people to standing.
-    const onboardEstimate = Math.max(poolIds.length, this.passengers.length + poolIds.length);
-    void onboardEstimate;
+    // Preference-weighted greedy matching with seats first
+    // (2026-12-27: 盡量坐在位子上): seated slots are matched before
+    // standing ones so a free seat is never left empty while a
+    // sit-capable boarder stands. Priority-bay seats (|x| = 5.45)
+    // go to elders/expectant passengers first; other seats prefer
+    // car-end spots for the young (window-ish) and aisle-adjacent
+    // spots for everyone else. Standing slots then match by
+    // destinationWeights with jitter.
+    const weightsOf = (poolId: number) => {
+      const spec = araPassengerForIndex(poolId);
+      return {
+        spec,
+        weights: destinationWeights({
+          ageYears: spec?.ageYears ?? 35,
+          label: spec?.label ?? '',
+          canSit: spec?.canSit ?? true,
+          isWife: poolId === WIFE_POOL_ID,
+        }),
+      };
+    };
     const pairs: Array<{ poolId: number; slotIndex: number; score: number }> = [];
     for (const poolId of poolIds) {
-      const spec = araPassengerForIndex(poolId);
-      const weights = destinationWeights({
-        ageYears: spec?.ageYears ?? 35,
-        label: spec?.label ?? '',
-        canSit: spec?.canSit ?? true,
-        isWife: poolId === WIFE_POOL_ID,
-      });
+      const { spec, weights } = weightsOf(poolId);
+      const age = spec?.ageYears ?? 35;
+      const label = spec?.label ?? '';
+      const needsPriority = age >= 55 || /孕婦|媽媽|爸爸|親子/.test(label);
       for (const slotIndex of slotIndices) {
-        const kind = slotDestinationKind(PASSENGER_SLOTS[slotIndex]);
+        const slot = PASSENGER_SLOTS[slotIndex];
+        const kind = slotDestinationKind(slot);
         const jitter = 0.55 + rng() * 0.9;
-        pairs.push({ poolId, slotIndex, score: weights[kind] * jitter + rng() * 0.35 });
+        let score = weights[kind] * jitter + rng() * 0.35;
+        if (kind === 'seated') {
+          // Seat-first phase: every seated pair outranks standing,
+          // except people who cannot / must not sit.
+          const sitCapable = (spec?.canSit ?? true) && poolId !== WIFE_POOL_ID;
+          score += sitCapable ? 100 : -100;
+          const priorityBay = Math.abs(slot.x) >= 5.4;
+          if (priorityBay) score += needsPriority ? 30 : -6;
+          else if (age <= 25) score += Math.abs(slot.x) * 0.6; // ends first
+          else score -= Math.abs(slot.x) * 0.4; // nearer the doors
+        }
+        pairs.push({ poolId, slotIndex, score });
       }
     }
     pairs.sort((a, b) => b.score - a.score);
@@ -526,10 +561,14 @@ export class PassengerManager {
     const emptySlots = PASSENGER_SLOTS.map((_, i) => i).filter(
       (i) => !occupied.has(i),
     );
-    const boardSlots = [...freedSlots, ...emptySlots].slice(
-      0,
-      plan.boardIds.length,
-    );
+    // Seated slots first in the candidate list so boarders fill
+    // free seats before taking standing spots (盡量坐在位子上).
+    const candidateSlots = [...freedSlots, ...emptySlots].sort((a, b) => {
+      const sa = PASSENGER_SLOTS[a].pose === 'seated' ? 0 : 1;
+      const sb = PASSENGER_SLOTS[b].pose === 'seated' ? 0 : 1;
+      return sa - sb;
+    });
+    const boardSlots = candidateSlots.slice(0, plan.boardIds.length);
     const assignments = this.assignSlots(plan.boardIds, boardSlots, rng);
     const reservedGrips = this.passengers
       .filter((p) => !alightSet.has(p.poolId) && p.grip)
@@ -556,6 +595,10 @@ export class PassengerManager {
         phase: rng() * Math.PI * 2,
         finalPose: 'idle',
         finalGrip: null,
+        scanTotal: 0,
+        scanElapsed: 0,
+        scanFound: false,
+        scanDone: true,
         waypoints: [
           { x: slot.x, y: 0, z: 0 },
           { x: doorX, y: 0, z: -0.55 },
@@ -587,12 +630,26 @@ export class PassengerManager {
       );
       this.noteVariant(p.behavior.walking.id);
       p.state = 'walking';
+      // Seat-search scan: everyone looks for a seat first. Elders /
+      // expectant passengers scan longer and wider; a found seat
+      // ends in a nod, a full car in a shrug before standing.
+      const spec = araPassengerForIndex(a.poolId);
+      const eager =
+        (spec?.ageYears ?? 35) >= 55 || /孕婦|媽媽|爸爸|親子/.test(spec?.label ?? '');
+      const found = a.destination === 'seated';
+      this.seatSearchStats.searched += 1;
+      if (found) this.seatSearchStats.found += 1;
+      else this.seatSearchStats.failed += 1;
       p.walk = {
         kind: 'board',
         delay: 0.55 + i * (0.24 + rng() * 0.3) + (p.behavior.boarding.tempo < 0.9 ? 0.35 : 0),
         phase: rng() * Math.PI * 2,
         finalPose: a.pose,
         finalGrip: grips[i],
+        scanTotal: (eager ? 1.05 : 0.7) + rng() * 0.35,
+        scanElapsed: 0,
+        scanFound: found,
+        scanDone: false,
         waypoints: [
           { x: doorX + (i % 3 - 1) * 0.22, y: 0, z: -0.55 },
           { x: slot.x, y: 0, z: 0 },
@@ -600,6 +657,63 @@ export class PassengerManager {
         ],
       };
     });
+
+    // Seat-fill: a seated slot still empty after boarding (nobody
+    // boarded into it) is taken by a standing passenger already in
+    // the car — elders/expectant first — who walks over and sits.
+    const takenSlots = new Set([
+      ...this.passengers.filter((p) => !alightSet.has(p.poolId)).map((p) => p.id),
+    ]);
+    const emptySeats = PASSENGER_SLOTS.map((_s, i) => i).filter(
+      (i) => PASSENGER_SLOTS[i].pose === 'seated' && !takenSlots.has(i),
+    );
+    for (const seatIndex of emptySeats) {
+      const candidates = this.passengers
+        .filter((p) => {
+          if (alightSet.has(p.poolId) || p.poolId === WIFE_POOL_ID) return false;
+          if (p.state !== 'standing' || p.pose === 'seated' || p.walk) return false;
+          const spec = araPassengerForIndex(p.poolId);
+          return spec?.canSit ?? true;
+        })
+        .sort((a, b) => {
+          const wa = destinationWeights({
+            ageYears: araPassengerForIndex(a.poolId)?.ageYears ?? 35,
+            label: araPassengerForIndex(a.poolId)?.label ?? '',
+            canSit: true,
+          }).seated;
+          const wb = destinationWeights({
+            ageYears: araPassengerForIndex(b.poolId)?.ageYears ?? 35,
+            label: araPassengerForIndex(b.poolId)?.label ?? '',
+            canSit: true,
+          }).seated;
+          return wb - wa;
+        });
+      const mover = candidates[0];
+      if (!mover) break;
+      const seat = PASSENGER_SLOTS[seatIndex];
+      const from = { ...mover.rig.homePos };
+      mover.id = seatIndex;
+      mover.destination = 'seated';
+      mover.grip = null;
+      mover.state = 'walking';
+      mover.walk = {
+        kind: 'board',
+        delay: 0.4 + rng() * 0.5,
+        phase: rng() * Math.PI * 2,
+        finalPose: 'seated',
+        finalGrip: null,
+        scanTotal: 0,
+        scanElapsed: 0,
+        scanFound: true,
+        scanDone: true,
+        waypoints: [
+          { x: from.x, y: 0, z: 0 },
+          { x: seat.x, y: 0, z: 0 },
+          { x: seat.x, y: seat.y ?? 0, z: seat.z },
+        ],
+      };
+      this.seatSearchStats.filledFromStanding += 1;
+    }
   }
 
   /** Advance one walking passenger; returns true when finished. */
@@ -615,9 +729,21 @@ export class PassengerManager {
       this.physics.updateKinematicParts(p.handle, transforms, dt);
       return false;
     }
+    const pos = p.rig.homePos;
+    // Seat-search scan: pause just inside the door (z > -1.2 means
+    // the door waypoint is reached), head sweeping the seat rows.
+    if (walk.kind === 'board' && !walk.scanDone && walk.scanTotal > 0 && pos.z > -1.2) {
+      walk.scanElapsed += dt;
+      const progress = Math.min(1, walk.scanElapsed / walk.scanTotal);
+      p.rig.applySeatScanAnimation(this.elapsedSec, progress, walk.scanFound);
+      const transforms = p.rig.getBoneWorldTransforms();
+      p.rig.syncSeatScan(transforms, progress, walk.scanFound);
+      this.physics.updateKinematicParts(p.handle, transforms, dt);
+      if (progress >= 1) walk.scanDone = true;
+      return false;
+    }
     const target = walk.waypoints[0];
     if (!target) return true;
-    const pos = p.rig.homePos;
     const dx = target.x - pos.x;
     const dz = target.z - pos.z;
     const dist = Math.hypot(dx, dz);
@@ -709,6 +835,10 @@ export class PassengerManager {
     destinations: Record<string, number>;
     triggeredVariantKinds: number;
     triggered: Record<string, number>;
+    seatSearch: { searched: number; found: number; failed: number; filledFromStanding: number };
+    seatedCount: number;
+    seatedSlots: number;
+    seatedRatio: number;
   } {
     const destinations: Record<string, number> = {};
     const active = new Set<string>();
@@ -716,6 +846,10 @@ export class PassengerManager {
       destinations[p.destination] = (destinations[p.destination] ?? 0) + 1;
       for (const v of Object.values(p.behavior)) active.add(v.id);
     }
+    const seatedSlots = PASSENGER_SLOTS.filter((s) => s.pose === 'seated').length;
+    const seatedCount = this.passengers.filter(
+      (p) => p.pose === 'seated' && p.walk?.kind !== 'alight',
+    ).length;
     return {
       onboard: this.passengers.length,
       unlockedVariants: unlockedBehaviorCount(this.passengers.length),
@@ -723,6 +857,12 @@ export class PassengerManager {
       destinations,
       triggeredVariantKinds: this.triggeredVariants.size,
       triggered: Object.fromEntries(this.triggeredVariants),
+      seatSearch: { ...this.seatSearchStats },
+      seatedCount,
+      seatedSlots,
+      seatedRatio: this.passengers.length
+        ? Math.round((seatedCount / this.passengers.length) * 1000) / 1000
+        : 0,
     };
   }
 

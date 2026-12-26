@@ -841,6 +841,65 @@ export class PassengerRig {
     this.palmWorldPos = null;
   }
 
+  /**
+   * Seat-search scan just inside the door (fallback skeleton):
+   * head sweeps across the seat rows, torso follows; nod when a
+   * seat was found, shrug when full. progress 0..1.
+   */
+  applySeatScanAnimation(timeSec: number, progress: number, found: boolean): void {
+    this.lastAnimTimeSec = timeSec;
+    this.lastSwayZ = 0;
+    const b = this.bones;
+    const sweep = Math.sin(progress * Math.PI * 3.2) * 0.85;
+    const settle = Math.max(0, (progress - 0.78) / 0.22);
+    b.root.position.set(
+      this.homePos.x,
+      this.homePos.y + Math.sin(Math.min(1, progress) * Math.PI) * 0.025,
+      this.homePos.z,
+    );
+    b.root.rotation.set(0, this.homeYaw, 0);
+    b.pelvis.rotation.set(0, 0, 0);
+    b.torso.rotation.set(0.04, sweep * 0.35, 0);
+    b.neck.rotation.set(
+      found ? Math.sin(settle * Math.PI) * 0.28 : Math.sin(settle * Math.PI) * 0.18,
+      sweep * (1 - settle * 0.7),
+      0,
+    );
+    if (found) {
+      b.leftShoulder.rotation.set(0.06, 0, -0.12);
+      b.leftElbow.rotation.set(-0.2, 0, 0);
+      b.rightShoulder.rotation.set(-0.5, 0, 0.3);
+      b.rightElbow.rotation.set(-0.35, 0, 0);
+    } else {
+      const shrug = Math.sin(settle * Math.PI);
+      b.leftShoulder.rotation.set(-0.2, 0, -0.12 - 0.8 * shrug);
+      b.leftElbow.rotation.set(-0.2 - 0.5 * shrug, 0, 0);
+      b.rightShoulder.rotation.set(-0.2, 0, 0.12 + 0.8 * shrug);
+      b.rightElbow.rotation.set(-0.2 - 0.5 * shrug, 0, 0);
+    }
+    b.leftHip.rotation.set(-0.03, 0, -0.05);
+    b.leftKnee.rotation.set(0.07, 0, 0);
+    b.rightHip.rotation.set(0.03, 0, 0.05);
+    b.rightKnee.rotation.set(0.07, 0, 0);
+    b.root.updateMatrixWorld(true);
+    this.palmWorldPos = null;
+  }
+
+  /** Sync visuals for the seat-scan state (Ara overlay + fallback). */
+  syncSeatScan(
+    transforms: Record<RagdollPartKey, Transform>,
+    progress: number,
+    found: boolean,
+  ): void {
+    this.araVisual?.updateSeatScan(this.lastAnimTimeSec, progress, found);
+    (Object.keys(this.partMeshes) as RagdollPartKey[]).forEach((key) => {
+      const meshGroup = this.partMeshes[key];
+      const xf = transforms[key];
+      meshGroup.position.set(xf.position.x, xf.position.y, xf.position.z);
+      meshGroup.quaternion.set(xf.rotation.x, xf.rotation.y, xf.rotation.z, xf.rotation.w);
+    });
+  }
+
   /** Sync visuals for the walking state (Ara gait + fallback parts). */
   syncWalking(
     transforms: Record<RagdollPartKey, Transform>,

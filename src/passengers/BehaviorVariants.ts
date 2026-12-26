@@ -309,60 +309,65 @@ export interface PassengerPreferenceInput {
 }
 
 /**
- * Where this person wants to end up when boarding. Elders and
- * expectant/parent passengers strongly prefer seats; students and
- * tourists hover at doors; office workers take straps; athletes and
- * couriers stand in the aisle/wall. Random jitter is applied by the
- * caller so the same person does not always pick the same spot.
+ * Where this person wants to end up when boarding. Sitting is the
+ * default wish (2026-12-27 user direction: 盡量坐在位子上): with a
+ * free seat most people take it. Elders and expectant/parent
+ * passengers want seats most strongly (priority bays first, handled
+ * by the caller); students/tourists still lean door/aisle but sit
+ * when a seat is free; office workers sit, else straps. Random
+ * jitter is applied by the caller so outcomes still vary.
  */
 export function destinationWeights(
   person: PassengerPreferenceInput,
 ): Record<DestinationKind, number> {
   const w: Record<DestinationKind, number> = {
-    seated: 1,
+    seated: 3.4,
     door: 1,
-    strap: 2.2,
-    pole: 1.2,
+    strap: 1.6,
+    pole: 1.1,
     wall: 0.8,
     aisle: 0.9,
   };
   const label = person.label;
-  if (!person.canSit) w.seated = 0.01;
   if (person.ageYears >= 65) {
-    w.seated = 14;
+    w.seated = 16;
     w.door = 0.25;
     w.aisle = 0.2;
   } else if (person.ageYears >= 55) {
-    w.seated = 6;
+    w.seated = 8;
   } else if (person.ageYears <= 22) {
-    w.door = 3.4;
-    w.aisle = 2.6;
-    w.seated = 0.7;
+    w.door = 2.2;
+    w.aisle = 1.9;
+    w.seated = 2.0;
   }
   if (/孕婦|媽媽|爸爸|親子/.test(label)) {
-    w.seated = Math.max(w.seated, 11);
+    w.seated = Math.max(w.seated, 13);
     w.door = 0.4;
   }
   if (/上班族|office|commuter/.test(label)) {
-    w.strap = 4.2;
-    w.pole = 2;
+    w.seated = Math.max(w.seated, 3.8);
+    w.strap = 2.6;
+    w.pole = 1.8;
   }
   if (/學生|高中|大學/.test(label)) {
-    w.door = Math.max(w.door, 3.2);
-    w.aisle = Math.max(w.aisle, 2.8);
+    w.door = Math.max(w.door, 2.1);
+    w.aisle = Math.max(w.aisle, 2.0);
+    w.seated = Math.max(w.seated, 2.2);
   }
   if (/觀光|cosplay|藝術/.test(label)) {
-    w.door = Math.max(w.door, 2.8);
-    w.wall = Math.max(w.wall, 1.8);
+    w.door = Math.max(w.door, 1.9);
+    w.wall = Math.max(w.wall, 1.6);
+    w.seated = Math.max(w.seated, 2.4);
   }
   if (/運動|外送|勞工|技師/.test(label)) {
-    w.aisle = Math.max(w.aisle, 2.2);
-    w.wall = Math.max(w.wall, 2);
-    w.seated = Math.min(w.seated, 0.6);
+    w.aisle = Math.max(w.aisle, 2.0);
+    w.wall = Math.max(w.wall, 1.9);
+    w.seated = Math.min(w.seated, 1.6);
   }
   if (/保全|醫護|空服|廚師|郵差|警察|僧侶|修女|神職/.test(label)) {
-    w.pole = Math.max(w.pole, 2.4);
-    w.strap = Math.max(w.strap, 3);
+    w.pole = Math.max(w.pole, 2.2);
+    w.strap = Math.max(w.strap, 2.4);
+    w.seated = Math.max(w.seated, 2.6);
   }
   if (person.isWife) {
     // The wife stands and grips a ring for the whole journey.
@@ -370,5 +375,6 @@ export function destinationWeights(
     w.strap = 12;
     w.door = 0.3;
   }
+  if (!person.canSit) w.seated = 0.01;
   return w;
 }
