@@ -8,6 +8,7 @@ import type {
   Vec3,
 } from '../types';
 import { GNM_PASSENGER_COUNT, gnmMassKg, PassengerRig, randomAppearance } from './PassengerRig';
+import { WIFE_MASS_KG, WIFE_PASSENGER_INDEX } from './WifePassenger';
 
 export const MAX_DYNAMIC_RAGDOLLS = 16;
 const RECOVERY_REST_SECONDS = 1.5;
@@ -145,12 +146,18 @@ export class PassengerManager {
         appearance.widthScale = 1;
         appearance.massKg = gnmMassKg(gnmIndex);
       }
+      // One slot is the wife (Ara GLB model, Idle pose); she replaces a
+      // GNM passenger, total count and physics are unchanged.
+      const isWife = idx === WIFE_PASSENGER_INDEX;
+      const pose: PoseType = isWife ? 'idle' : slot.pose;
+      if (isWife) appearance.massKg = WIFE_MASS_KG;
       const rig = new PassengerRig(
         { x: slot.x, y: 0, z: slot.z },
         slot.yaw,
-        slot.pose,
+        pose,
         appearance,
         gnmIndex,
+        isWife,
       );
       this.rootGroup.add(rig.visualGroup);
 
@@ -166,7 +173,7 @@ export class PassengerManager {
         rig,
         handle,
         state: 'standing',
-        stability: poseStability(slot.pose),
+        stability: poseStability(pose),
         massKg: appearance.massKg,
         restTimer: 0,
         recoverTimer: 0,
@@ -370,7 +377,7 @@ export class PassengerManager {
       for (const key of PART_KEYS) {
         xfMap[key] = this.physics.getPartTransform(p.handle, key);
       }
-      p.rig.syncVisualsToTransforms(xfMap);
+      p.rig.syncVisualsToTransforms(xfMap, 'ragdoll');
 
       const torsoPos = xfMap.torso.position;
       const vel = this.physics.getPartLinearVelocity(p.handle, 'torso');

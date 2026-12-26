@@ -2,7 +2,7 @@
 
 以 Three.js + TypeScript + Vite 開發的橫式 3D 捷運車廂物理戲弄原型，內建 **Rapier3D** 與 **Jolt Physics** 雙物理引擎即時切換與壓測 HUD。
 
-> **角色現況**：全部 24 名乘客皆為 Google GNM（Apache-2.0）生成人體網格（身高 1.44–1.84m、體型/膚色/髮型髮色/衣物多樣化、每人約 5.4k 三角面），共用同一套 10 段 ragdoll 物理、站姿與計分。
+> **角色現況**：23 名乘客為 Google GNM（Apache-2.0）生成人體網格（身高 1.44–1.84m、體型/膚色/髮型髮色/衣物多樣化、每人約 5.4k 三角面）；1 名為 Ara 3D Gen（MIT，MakeHuman CC0）依照片參數化製作的妻子模型（`public/models/wife.glb`，減面至 11,743 三角面、5 draw calls、737KB，見 `tools/optimize-wife-model.py`），站姿播放模型內建 Idle 動畫，ragdoll 時以同一套 10 段物理 transform 反驅骨骼。全部共用同一套 ragdoll 物理與計分，總人數不變。
 
 ## 玩法說明
 

@@ -1,0 +1,285 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { RagdollPartKey, Transform, Vec3 } from '../types';
+
+/**
+ * Wife passenger: Ara 3D Gen model (MakeHuman CC0), optimized to
+ * 11,743 tris / 5 draw calls / 737 KB in public/models/wife.glb
+ * (see tools/optimize-wife-model.py). She replaces one GNM passenger;
+ * physics, scoring and the 10-segment ragdoll are unchanged.
+ *
+ * Standing: the model's built-in Idle clip plays at her home slot.
+ * Ragdoll: the 10 physics segment transforms reverse-drive the mapped
+ * bones (orientation delta from the pose captured at knockdown, so
+ * there is no pop from Idle to bind pose). Unmapped bones (spine chain,
+ * neck, hands, feet) keep their local pose and follow their parents.
+ *
+ * NOTE left/right mirroring: the rig names segments from the viewer's
+ * side (leftUpperArm at -x), while the model uses anatomical naming
+ * (LeftArm at +x when facing +z). The map below crosses them over.
+ */
+export const WIFE_BONE_MAP: Record<RagdollPartKey, string> = {
+  torso: 'Hips',
+  head: 'Head',
+  leftUpperArm: 'RightArm',
+  leftForearm: 'RightForeArm',
+  rightUpperArm: 'LeftArm',
+  rightForearm: 'LeftForeArm',
+  leftThigh: 'RightUpLeg',
+  leftCalf: 'RightLeg',
+  rightThigh: 'LeftUpLeg',
+  rightCalf: 'LeftLeg',
+};
+
+/** Spawn index that becomes the wife in every passenger-count mode. */
+export const WIFE_PASSENGER_INDEX = 6;
+export const WIFE_MASS_KG = 62;
+
+const MODEL_URL = `${import.meta.env.BASE_URL}models/wife.glb`;
+
+interface LoadedModel {
+  scene: THREE.Group;
+  animations: THREE.AnimationClip[];
+}
+
+let modelPromise: Promise<LoadedModel> | null = null;
+
+function loadModel(): Promise<LoadedModel> {
+  if (!modelPromise) {
+    modelPromise = new GLTFLoader()
+      .loadAsync(MODEL_URL)
+      .then((gltf) => ({ scene: gltf.scene, animations: gltf.animations }));
+  }
+  return modelPromise;
+}
+
+const PART_KEYS = Object.keys(WIFE_BONE_MAP) as RagdollPartKey[];
+
+export class WifeVisual {
+  readonly group = new THREE.Group();
+  /** True once the GLB has loaded and replaced the GNM fallback meshes. */
+  ready = false;
+  readonly materials: THREE.MeshStandardMaterial[] = [];
+
+  private mixer: THREE.AnimationMixer | null = null;
+  private bones = new Map<string, THREE.Bone>();
+  private disposed = false;
+  private lastIdleTime: number | null = null;
+
+  // Ragdoll reference pose captured at knockdown.
+  private refSegmentQuat = new Map<RagdollPartKey, THREE.Quaternion>();
+  private refBoneWorldQuat = new Map<string, THREE.Quaternion>();
+  private refTorsoPos = new THREE.Vector3();
+  private refHipsPos = new THREE.Vector3();
+  private ragdollActive = false;
+
+  // Recovery blend snapshot.
+  private recoverFrom: Map<string, THREE.Quaternion> | null = null;
+  private recoverHipsPos: THREE.Vector3 | null = null;
+  private recoverProgress = 0;
+
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpQuat2 = new THREE.Quaternion();
+  private readonly tmpVec = new THREE.Vector3();
+
+  constructor(
+    private readonly homePos: Vec3,
+    private readonly homeYaw: number,
+    private readonly onReady: () => void,
+  ) {
+    this.group.position.set(homePos.x, homePos.y, homePos.z);
+    this.group.rotation.y = homeYaw;
+    if (typeof window === 'undefined') return; // tests: keep GNM fallback
+    loadModel()
+      .then(({ scene, animations }) => {
+        if (this.disposed) return;
+        const model = skeletonClone(scene) as THREE.Group;
+        model.traverse((obj) => {
+          if (obj instanceof THREE.Bone) this.bones.set(obj.name, obj);
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            // Skinned bounds move with bones; avoid wrong frustum culling.
+            obj.frustumCulled = false;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial && !this.materials.includes(m)) {
+                this.materials.push(m);
+              }
+            }
+          }
+        });
+        this.group.add(model);
+        const idle = animations.find((a) => a.name === 'Idle') ?? animations[0];
+        if (idle) {
+          this.mixer = new THREE.AnimationMixer(model);
+          this.mixer.clipAction(idle).play();
+          this.mixer.update(0);
+        }
+        this.ready = true;
+        this.onReady();
+      })
+      .catch((err) => {
+        // Keep the GNM fallback passenger visible if the model fails.
+        console.error('Failed to load wife model, keeping GNM fallback:', err);
+        modelPromise = null;
+      });
+  }
+
+  /** Standing/queued: play Idle, sway with the train. */
+  updateStanding(timeSec: number, trainSwayZ: number): void {
+    if (!this.ready) return;
+    this.ragdollActive = false;
+    this.recoverFrom = null;
+    this.group.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
+    this.group.rotation.set(0, this.homeYaw, trainSwayZ * 0.05);
+    if (this.mixer) {
+      const dt =
+        this.lastIdleTime === null
+          ? 0
+          : THREE.MathUtils.clamp(timeSec - this.lastIdleTime, 0, 0.1);
+      this.mixer.update(dt);
+    }
+    this.lastIdleTime = timeSec;
+  }
+
+  /**
+   * Ragdoll: reverse-drive mapped bones from physics segment transforms.
+   * `reference` is the last standing segment transforms, used to capture
+   * the Idle pose on the first ragdoll frame for pop-free continuity.
+   */
+  updateRagdoll(
+    transforms: Record<RagdollPartKey, Transform>,
+    reference: Record<RagdollPartKey, Transform>,
+  ): void {
+    if (!this.ready) return;
+    this.lastIdleTime = null;
+    this.recoverFrom = null;
+    if (!this.ragdollActive) {
+      this.captureReference(reference);
+      this.ragdollActive = true;
+    }
+    this.group.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
+    this.group.rotation.set(0, this.homeYaw, 0);
+    this.group.updateMatrixWorld(true);
+
+    // Hips position follows the torso segment, offset rotated by its delta.
+    const hips = this.bones.get('Hips');
+    if (hips?.parent) {
+      const delta = this.segmentDelta('torso', transforms, this.tmpQuat);
+      const offset = this.tmpVec.copy(this.refHipsPos).sub(this.refTorsoPos).applyQuaternion(delta);
+      const target = new THREE.Vector3(
+        transforms.torso.position.x + offset.x,
+        transforms.torso.position.y + offset.y,
+        transforms.torso.position.z + offset.z,
+      );
+      hips.position.copy(hips.parent.worldToLocal(target));
+      hips.updateMatrixWorld(true);
+    }
+
+    // Orientation drive in hierarchy order (parents before children).
+    const order: RagdollPartKey[] = [
+      'torso', 'head',
+      'rightUpperArm', 'rightForearm', 'leftUpperArm', 'leftForearm',
+      'rightThigh', 'rightCalf', 'leftThigh', 'leftCalf',
+    ];
+    for (const key of order) {
+      const bone = this.bones.get(WIFE_BONE_MAP[key]);
+      const refWorld = this.refBoneWorldQuat.get(WIFE_BONE_MAP[key]);
+      if (!bone?.parent || !refWorld) continue;
+      const delta = this.segmentDelta(key, transforms, this.tmpQuat);
+      const targetWorld = this.tmpQuat2.copy(delta).multiply(refWorld);
+      const parentWorld = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+      bone.quaternion.copy(parentWorld.invert().multiply(targetWorld));
+      bone.updateMatrixWorld(true);
+    }
+  }
+
+  /** Recovering: blend bones from the ragdoll pose back to Idle. */
+  updateRecovering(timeSec: number, trainSwayZ: number, alpha: number): void {
+    if (!this.ready) return;
+    if (!this.recoverFrom) {
+      this.recoverFrom = new Map();
+      for (const bone of this.bones.values()) {
+        this.recoverFrom.set(bone.name, bone.quaternion.clone());
+      }
+      this.recoverProgress = 0;
+      this.ragdollActive = false;
+      const hips = this.bones.get('Hips');
+      this.recoverHipsPos = hips ? hips.position.clone() : null;
+    }
+    this.recoverProgress = 1 - (1 - this.recoverProgress) * (1 - alpha);
+    // Sample the Idle pose, then slerp each bone from the snapshot to it.
+    this.updateStandingPoseOnly(timeSec, trainSwayZ);
+    for (const bone of this.bones.values()) {
+      const from = this.recoverFrom.get(bone.name);
+      if (from) bone.quaternion.copy(from).slerp(bone.quaternion, this.recoverProgress);
+    }
+    const hips = this.bones.get('Hips');
+    if (hips && this.recoverHipsPos) {
+      const idlePos = hips.position.clone();
+      hips.position.copy(this.recoverHipsPos).lerp(idlePos, this.recoverProgress);
+    }
+    if (this.recoverProgress > 0.98) this.recoverFrom = null;
+  }
+
+  private updateStandingPoseOnly(timeSec: number, trainSwayZ: number): void {
+    this.group.position.set(this.homePos.x, this.homePos.y, this.homePos.z);
+    this.group.rotation.set(0, this.homeYaw, trainSwayZ * 0.05);
+    if (this.mixer) {
+      const dt =
+        this.lastIdleTime === null
+          ? 0
+          : THREE.MathUtils.clamp(timeSec - this.lastIdleTime, 0, 0.1);
+      this.mixer.update(dt);
+    }
+    this.lastIdleTime = timeSec;
+  }
+
+  private captureReference(reference: Record<RagdollPartKey, Transform>): void {
+    this.group.updateMatrixWorld(true);
+    for (const key of PART_KEYS) {
+      const r = reference[key].rotation;
+      this.refSegmentQuat.set(key, new THREE.Quaternion(r.x, r.y, r.z, r.w));
+      const bone = this.bones.get(WIFE_BONE_MAP[key]);
+      if (bone) {
+        this.refBoneWorldQuat.set(
+          WIFE_BONE_MAP[key],
+          bone.getWorldQuaternion(new THREE.Quaternion()),
+        );
+      }
+    }
+    const t = reference.torso.position;
+    this.refTorsoPos.set(t.x, t.y, t.z);
+    const hips = this.bones.get('Hips');
+    if (hips) hips.getWorldPosition(this.refHipsPos);
+  }
+
+  private segmentDelta(
+    key: RagdollPartKey,
+    transforms: Record<RagdollPartKey, Transform>,
+    out: THREE.Quaternion,
+  ): THREE.Quaternion {
+    const r = transforms[key].rotation;
+    out.set(r.x, r.y, r.z, r.w);
+    const ref = this.refSegmentQuat.get(key);
+    if (ref) out.multiply(this.tmpQuat2.copy(ref).invert());
+    return out;
+  }
+
+  setFlashHighlight(active: boolean): void {
+    for (const mat of this.materials) {
+      mat.emissive.setHex(active ? 0xff4d6d : 0x000000);
+      mat.emissiveIntensity = active ? 0.35 : 0;
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.mixer?.stopAllAction();
+    // Geometry/materials are shared with the cached model for respawns;
+    // only detach this instance.
+    this.group.clear();
+  }
+}
