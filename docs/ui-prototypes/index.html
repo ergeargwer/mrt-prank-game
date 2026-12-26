@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>司機室控制介面原型 A/B/C</title>
+<style>
+*{box-sizing:border-box;font-family:"Noto Sans TC","PingFang TC",sans-serif}
+body{margin:0;background:#0a1626;color:#fff}
+header{display:flex;gap:10px;align-items:center;padding:12px 16px;flex-wrap:wrap}
+header b{font-size:20px;margin-right:8px}
+button{background:#123;border:2px solid #2b6cb0;color:#fff;border-radius:10px;padding:10px 18px;font-size:17px;cursor:pointer}
+button.on{background:#005eb8}
+#stage{position:relative;width:min(1280px,100vw);aspect-ratio:16/9;margin:0 auto;overflow:hidden;background:#000}
+#car{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 42%}
+.panel{position:absolute;background:rgba(8,22,44,.88);border:2px solid #3d7dc4;border-radius:14px;padding:12px 16px}
+#info{left:16px;top:16px;font-size:20px;line-height:1.5}
+#info .big{font-size:34px;font-weight:800}
+#score{left:16px;bottom:16px;font-size:22px;width:360px}
+#angerbar{height:16px;background:#28344a;border-radius:8px;margin-top:8px}
+#angerfill{height:100%;width:46%;background:#ff8c00;border-radius:8px;transition:width .3s}
+#console{position:absolute;left:0;right:0;bottom:0;height:34%;background:#1a2232;border-top:6px solid #005eb8;display:none;padding:18px 28px;gap:28px;align-items:center}
+#console .screen{background:#061222;border:3px solid #5a78a0;border-radius:14px;padding:14px 22px;font-size:22px}
+#console .screen .big{font-size:64px;font-weight:800}
+.btns{display:grid;grid-template-columns:repeat(4,44px);gap:12px}
+.btns i{height:34px;border-radius:7px;display:block}
+#sign{background:#ffc400;color:#141c28;font-weight:800;writing-mode:vertical-rl;padding:12px 8px;border-radius:8px;font-size:24px;letter-spacing:6px}
+#leverbox{position:absolute;right:16px;top:16px;bottom:16px;width:190px;background:rgba(8,22,44,.78);border:2px solid #78b4f0;border-radius:22px;text-align:center;padding:14px 8px;touch-action:none}
+#leverbox h3{margin:2px 0 4px;font-size:23px}
+#track{position:relative;width:30px;height:62%;margin:12px auto;background:linear-gradient(#00b46e 0 46%,#fff 46% 54%,#ff9600 54% 88%,#dc2832 88%);border-radius:15px;border:3px solid #6e82a0}
+#handle{position:absolute;left:50%;top:18%;width:54px;height:110px;transform:translate(-8%,-50%);background:#1478dc;border:3px solid #b4dcff;border-radius:27px;cursor:grab}
+#handle:after{content:"";position:absolute;left:50%;top:50%;width:20px;height:20px;background:#e6f0ff;border-radius:50%;transform:translate(-50%,-50%)}
+.notch{position:absolute;right:64px;font-weight:800;font-size:19px;transform:translateY(-50%)}
+#frame{position:absolute;inset:0;pointer-events:none;display:none;
+ background:linear-gradient(90deg,#161e2e 0 21%,transparent 21% 79%,#161e2e 79%),
+ linear-gradient(transparent 0 66%,#161e2e 66%);border-top:0}
+#tunnel{position:absolute;left:23%;right:23%;top:4%;height:60%;display:none;background:radial-gradient(ellipse at 50% 62%,#1c3355 0 12%,#0d1c33 42%,#050a16 75%);border:3px solid #3d5a80;text-align:center;padding-top:26px}
+#tunnel .st{display:inline-block;background:#f0f5fa;color:#141c28;border-top:16px solid #005eb8;border-radius:8px;padding:6px 34px;font-size:34px;font-weight:800}
+#cctv{position:absolute;left:16px;top:120px;width:250px;display:none}
+#cctv img{width:100%;border:3px solid #5a78a0;border-radius:10px}
+#cctv span{color:#ff5a5a;font-weight:700}
+body.modeA #car{height:66%} body.modeA #console{display:flex}
+body.modeA #leverbox{top:auto;height:32%;bottom:8px;width:210px}
+body.modeA #score{display:none} body.modeA #info{top:auto;bottom:36%}
+body.modeC #frame,body.modeC #tunnel,body.modeC #cctv{display:block}
+body.modeC #car{display:none} body.modeC #score{bottom:auto;top:16px;left:auto;right:230px;width:280px}
+.hint{max-width:1280px;margin:10px auto;padding:0 16px;color:#b9c9de;font-size:17px;line-height:1.6}
+</style></head>
+<body class="modeB">
+<header><b>司機室控制介面原型</b>
+<button data-m="modeA">A 寫實司機台</button>
+<button data-m="modeB" class="on">B 半透明 HUD</button>
+<button data-m="modeC">C 駕駛艙邊框</button>
+<span>右手握把可拖曳：前推加速／後拉煞車／到底 EB</span></header>
+<div id="stage">
+ <img id="car" src="../screenshots/ara-24-carriage.png" alt="車廂">
+ <div id="tunnel"><span class="st">新埔 Xinpu</span><div style="font-size:40px;color:#8ce6ff;margin-top:40px" id="tspeed">58 km/h</div></div>
+ <div id="frame"></div>
+ <div id="cctv"><span>● CCTV 車廂（戲弄畫面）</span><img src="../screenshots/ara-24-carriage.png" alt="CCTV"></div>
+ <div class="panel" id="info">第 3 關・板南線<br><span class="big">板橋 → 新埔</span><br>
+   速度 <b id="speed">58</b> km/h　車內 21 人</div>
+ <div class="panel" id="score">分數 12,480　怒氣 <span id="anger">46%</span>
+   <div id="angerbar"><div id="angerfill"></div></div></div>
+ <div id="console">
+   <div class="screen">板南線 BL<br><span class="big" id="cspeed">58</span> km/h<br>下一站 <b style="color:#ffc400">新埔</b>　車內 21 人</div>
+   <div><div class="btns">
+     <i style="background:#ffc400"></i><i style="background:#ffc400"></i><i style="background:#ff8c00"></i><i style="background:#dc2832"></i>
+     <i style="background:#00b46e"></i><i style="background:#c8d2e1"></i><i style="background:#c8d2e1"></i><i style="background:#dc2832"></i></div>
+     <p>開門　關門　廣播　緊急</p></div>
+   <div id="sign">小心月台間隙</div>
+   <div style="font-size:21px;line-height:1.7">分數 12,480<br><span style="color:#00e08a">前推加速 ↑</span><br>
+     <span style="color:#ffaa3c">後拉煞車 ↓</span><br><span style="color:#ff6e6e">拉到底 = 緊急煞車</span></div>
+ </div>
+ <div id="leverbox"><h3>主控制器</h3><div style="color:#00e08a;font-weight:700">前推加速</div>
+   <div id="track"><div id="handle"></div></div>
+   <div id="notch" style="font-size:24px;font-weight:800">P2</div>
+   <div style="color:#ffaa3c;font-weight:700">後拉煞車</div>
+   <div style="color:#ff6e6e">到底 EB 緊急</div></div>
+</div>
+<p class="hint">操作對應現有蓄力三鈕：握把離中立越遠＝蓄力越滿（P4 全力加速、B3 強力煞車），放開不回彈、維持檔位；拉到最底 EB＝現有緊急停止立即觸發。拖曳握把試試速度與怒氣變化。</p>
+<script>
+const stage=document.getElementById('stage'),track=document.getElementById('track'),handle=document.getElementById('handle');
+let pos=.18,speed=58,anger=46,drag=false;
+const names=[[0,'P4'],[.14,'P3'],[.26,'P2'],[.38,'P1'],[.46,'N'],[.56,'B1'],[.68,'B2'],[.80,'B3'],[.92,'EB']];
+function render(){
+ handle.style.top=(pos*100)+'%';
+ let n='EB';for(const[t,s]of names)if(pos>=t)n=s;
+ document.getElementById('notch').textContent=n;
+ document.getElementById('notch').style.color=n=='EB'?'#ff6e6e':n[0]=='P'?'#00e08a':n=='N'?'#fff':'#ffaa3c';
+ for(const id of['speed','cspeed'])document.getElementById(id).textContent=Math.round(speed);
+ document.getElementById('tspeed').textContent=Math.round(speed)+' km/h';
+ document.getElementById('anger').textContent=Math.round(anger)+'%';
+ document.getElementById('angerfill').style.width=anger+'%';
+}
+function setFromEvent(e){const r=track.getBoundingClientRect();
+ pos=Math.min(1,Math.max(0,(e.clientY-r.top)/r.height));render();}
+handle.addEventListener('pointerdown',e=>{drag=true;handle.setPointerCapture(e.pointerId);});
+track.addEventListener('pointerdown',e=>{drag=true;setFromEvent(e);});
+addEventListener('pointermove',e=>{if(drag)setFromEvent(e);});
+addEventListener('pointerup',()=>drag=false);
+setInterval(()=>{const a=(.5-pos)*2; // +power / -brake
+ speed=Math.min(90,Math.max(0,speed+a*1.6-(pos>.92?4:0)));
+ if(pos>.92)anger=Math.min(100,anger+1.2);else if(Math.abs(a)>.75)anger=Math.min(100,anger+.25);
+ else anger=Math.max(0,anger-.08);
+ render();},120);
+document.querySelectorAll('header button').forEach(b=>b.onclick=()=>{
+ document.body.className=b.dataset.m;
+ document.querySelectorAll('header button').forEach(x=>x.classList.toggle('on',x==b));});
+render();
+</script></body></html>
