@@ -134,6 +134,69 @@ export function pickCollisionLines(rng: () => number = Math.random): {
   return { apology: pick(APOLOGY_LINES), victim: pick(VICTIM_LINES) };
 }
 
+/**
+ * Pre-generated VoAI voice clips (2026-12-27, Taiwan-accent TTS,
+ * public/audio/voices/, manifest.json there). Collision/scream/
+ * sheepish lines prefer these clips; SpeechSynthesis is the fallback
+ * when a clip cannot load. Announce clips are staged only (not
+ * auto-played) pending announcement-audio licensing.
+ */
+export interface VoiceClip { file: string; text: string }
+export const VOICE_CLIPS: Record<string, readonly VoiceClip[]> = {
+  hit: [
+    { file: 'hit-01.mp3', text: '你撞到我了啦！' },
+    { file: 'hit-02.mp3', text: '要死了啦，站好一點！' },
+    { file: 'hit-03.mp3', text: '小心一點啦！' },
+    { file: 'hit-04.mp3', text: '欸！你踩到我的腳了！' },
+    { file: 'hit-05.mp3', text: '哎喲喂呀，痛死我了！' },
+    { file: 'hit-06.mp3', text: '先生，你撞到人了！' },
+    { file: 'hit-07.mp3', text: '我的包包被你壓到了啦！' },
+    { file: 'hit-08.mp3', text: '吼，怎麼開車的啦！' },
+  ],
+  sorry: [
+    { file: 'sorry-01.mp3', text: '對不起！' },
+    { file: 'sorry-02.mp3', text: '不好意思，不好意思！' },
+    { file: 'sorry-03.mp3', text: '歹勢歹勢！' },
+    { file: 'sorry-04.mp3', text: '真的很抱歉，你還好嗎？' },
+    { file: 'sorry-05.mp3', text: '對不起對不起，我不是故意的！' },
+    { file: 'sorry-06.mp3', text: '哎呀，歹勢啦！' },
+  ],
+  scream: [
+    { file: 'scream-01.mp3', text: '啊——！' },
+    { file: 'scream-02.mp3', text: '哇啊！要跌倒了！' },
+    { file: 'scream-03.mp3', text: '救命啊！' },
+    { file: 'scream-04.mp3', text: '啊！我的手機！' },
+    { file: 'scream-05.mp3', text: '天啊，煞車也太急了吧！' },
+    { file: 'scream-06.mp3', text: '媽媽——！' },
+  ],
+  sheepish: [
+    { file: 'sheepish-01.mp3', text: '唉，真是的，丟臉死了。' },
+    { file: 'sheepish-02.mp3', text: '咳咳，沒事沒事。' },
+    { file: 'sheepish-03.mp3', text: '哎喲，骨頭都要散了。' },
+    { file: 'sheepish-04.mp3', text: '好啦好啦，我站穩了啦。' },
+    { file: 'sheepish-05.mp3', text: '真是的，嚇我一跳。' },
+    { file: 'sheepish-06.mp3', text: '唉，年紀大了站不穩。' },
+  ],
+  announce: [
+    { file: 'announce-01.mp3', text: '下一站，台北車站。' },
+    { file: 'announce-02.mp3', text: '下一站，西門。' },
+    { file: 'announce-03.mp3', text: '列車即將進站，請小心月台間隙。' },
+    { file: 'announce-04.mp3', text: '終點站，南港展覽館到了。' },
+  ],
+  notice: [
+    { file: 'notice-01.mp3', text: '請緊握扶手，站穩踏階。' },
+    { file: 'notice-02.mp3', text: '車廂內請勿奔跑，謝謝合作。' },
+  ],
+};
+
+export function pickVoiceClip(
+  category: string, rng: () => number = Math.random,
+): VoiceClip | null {
+  const arr = VOICE_CLIPS[category];
+  if (!arr || arr.length === 0) return null;
+  return arr[Math.min(arr.length - 1, Math.floor(rng() * arr.length))];
+}
+
 /** Ambient rumble gain from speed (km/h); silent when stopped. */
 export function rumbleGainForSpeed(speedKmh: number): number {
   if (!Number.isFinite(speedKmh) || speedKmh <= 1) return 0;
@@ -178,6 +241,8 @@ export class SoundEngine {
   private motorGain: GainNode | null = null;
   private cabinGain: GainNode | null = null;
   private cabinState: 'idle' | 'loading' | 'playing' | 'missing' = 'idle';
+  private voiceClipCache = new Map<string, AudioBuffer | null>();
+  private voiceClipPlayed = 0;
   private cabinDuckUntil = 0;
   private lastSpeedKmh = 0;
 
@@ -425,6 +490,8 @@ export class SoundEngine {
     const now = performance.now();
     if (now - this.lastScreamAt < 1200) return;
     this.lastScreamAt = now;
+    const clip = pickVoiceClip('scream');
+    if (clip) void this.playVoiceClip(clip);
     const voices = intensity >= 1 ? 3 : 2;
     for (let i = 0; i < voices; i++) {
       const t0 = this.ctx.currentTime + i * 0.06;
@@ -499,13 +566,44 @@ export class SoundEngine {
     }
   }
 
-  /** Audible test line for the 🗣 button (also primes speech). */
+  /** Audible test line for the 🗣 button (VoAI clip, TTS fallback). */
   testVoice(): boolean {
     this.unlockFromGesture();
     if (this.settings.muted) return false;
-    const ok = this.speakLine('語音測試，抓好扶手！', 1.1, 1.05, true);
-    if (!ok) this.fallbackVoice('語音測試，抓好扶手！', 1.1);
+    const clip = VOICE_CLIPS.notice[0];
+    void this.playVoiceClip(clip).then((ok) => {
+      if (!ok && !this.speakLine('語音測試，抓好扶手！', 1.1, 1.05, true)) {
+        this.fallbackVoice('語音測試，抓好扶手！', 1.1);
+      }
+    });
     return true;
+  }
+
+  /** Play a pre-generated VoAI clip; false when it cannot load. */
+  async playVoiceClip(clip: VoiceClip, delaySec = 0): Promise<boolean> {
+    if (!this.ctx || !this.master || this.settings.muted) return false;
+    try {
+      let buf = this.voiceClipCache.get(clip.file);
+      if (buf === undefined) {
+        const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+        const res = await fetch(`${base}audio/voices/${clip.file}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        buf = await this.ctx.decodeAudioData(await res.arrayBuffer());
+        this.voiceClipCache.set(clip.file, buf);
+      }
+      if (!buf || !this.ctx || !this.master) return false;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.9;
+      src.connect(g).connect(this.master);
+      src.start(this.ctx.currentTime + delaySec);
+      this.voiceClipPlayed += 1;
+      return true;
+    } catch {
+      this.voiceClipCache.set(clip.file, null);
+      return false;
+    }
   }
 
   /**
@@ -615,16 +713,42 @@ export class SoundEngine {
       return null;
     }
     this.lastCollisionVoiceAt = now;
-    const lines = pickCollisionLines();
+    const victimClip = pickVoiceClip('hit');
+    const apologyClip = pickVoiceClip('sorry');
+    const lines = {
+      victim: victimClip?.text ?? pickCollisionLines().victim,
+      apology: apologyClip?.text ?? pickCollisionLines().apology,
+    };
     const victimPitch = 1.25 + Math.random() * 0.35;
     const apologyPitch = 0.85 + Math.random() * 0.25;
-    if (!this.speakLine(lines.victim, victimPitch, 1.12 + Math.random() * 0.15)) {
-      this.fallbackVoice(lines.victim, victimPitch);
-    }
-    if (!this.speakLine(lines.apology, apologyPitch, 1.0 + Math.random() * 0.12)) {
-      window.setTimeout(() => this.fallbackVoice(lines.apology, apologyPitch), 620);
-    }
+    const speakFallback = (text: string, pitch: number, rate: number, delayMs = 0) => {
+      window.setTimeout(() => {
+        if (!this.speakLine(text, pitch, rate)) this.fallbackVoice(text, pitch);
+      }, delayMs);
+    };
+    if (victimClip) {
+      void this.playVoiceClip(victimClip).then((ok) => {
+        if (!ok) speakFallback(lines.victim, victimPitch, 1.12);
+      });
+    } else speakFallback(lines.victim, victimPitch, 1.12);
+    if (apologyClip) {
+      void this.playVoiceClip(apologyClip, 0.85).then((ok) => {
+        if (!ok) speakFallback(lines.apology, apologyPitch, 1.0, 620);
+      });
+    } else speakFallback(lines.apology, apologyPitch, 1.0, 620);
     return lines;
+  }
+
+  /** Sheepish mutter after getting up (VoAI clip, throttled). */
+  sheepishVoice(): string | null {
+    if (this.settings.muted || typeof window === 'undefined') return null;
+    const now = performance.now();
+    if (now - this.lastCollisionVoiceAt < 2500) return null;
+    this.lastCollisionVoiceAt = now;
+    const clip = pickVoiceClip('sheepish');
+    if (!clip) return null;
+    void this.playVoiceClip(clip);
+    return clip.text;
   }
 
   /** Test/headless hook: collision voice throttle state. */

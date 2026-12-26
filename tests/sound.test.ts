@@ -6,7 +6,9 @@ import {
   cabinAmbientGain,
   SoundEngine,
   parseSoundSettings,
+  pickVoiceClip,
   pickZhVoice,
+  VOICE_CLIPS,
   rumbleGainForSpeed,
   shouldScream,
 } from '../src/audio/SoundEngine';
@@ -16,6 +18,23 @@ describe('procedural MRT sound', () => {
     const engine = new SoundEngine() as unknown as Record<string, unknown>;
     expect(engine.speak).toBeUndefined();
     expect(engine.complaints).toBeUndefined();
+  });
+
+  it('VoAI voice clip catalog covers all categories', () => {
+    expect(VOICE_CLIPS.hit.length).toBe(8);
+    expect(VOICE_CLIPS.sorry.length).toBe(6);
+    expect(VOICE_CLIPS.scream.length).toBe(6);
+    expect(VOICE_CLIPS.sheepish.length).toBe(6);
+    expect(VOICE_CLIPS.announce.length).toBe(4);
+    expect(VOICE_CLIPS.notice.length).toBe(2);
+    for (const clips of Object.values(VOICE_CLIPS)) {
+      for (const c of clips) {
+        expect(c.file.endsWith('.mp3')).toBe(true);
+        expect(c.text.length).toBeGreaterThan(0);
+      }
+    }
+    expect(pickVoiceClip('hit', () => 0)?.file).toBe('hit-01.mp3');
+    expect(pickVoiceClip('nope')).toBeNull();
   });
 
   it('arrival jingle is an original short phrase', () => {
