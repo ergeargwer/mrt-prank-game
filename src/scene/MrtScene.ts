@@ -15,13 +15,13 @@ import {
   drawPlatformSign,
   extinguisherLabelTexture,
   floorTexture,
-  posterTexture,
   signTexture,
   wallPanelTexture,
   windowGlassTexture,
   type SignKind,
 } from './carriageTextures';
 import { BANNAN_STATIONS } from '../game/Stations';
+import { AD_DESIGNS, adTexture, assignAds, type AdFormat } from './ads';
 
 export interface MrtSceneContext {
   scene: THREE.Scene;
@@ -31,6 +31,10 @@ export interface MrtSceneContext {
   readonly strapAngle: number;
   /** Update route map / LED / platform signs for a station. */
   setStation(currentIndex: number, direction: 1 | -1, ledText: string): void;
+  /** Randomly re-assign the 20 ad designs to the carriage ad slots. */
+  refreshAds(): void;
+  /** Design ids currently shown in each ad slot (verification hook). */
+  adDesignIds(): string[];
   /** 0 = doors closed, 1 = fully open (leaves slide apart). */
   setDoorOpen01(t: number): void;
   /** Platform outside the doors (visible while arriving/dwelling). */
@@ -416,23 +420,70 @@ export function createMrtScene(): MrtSceneContext {
     darkGeos.push(placed(box(0.04, 0.16, 0.86), ex + inward * 0.05, 2.14, 0));
   }
 
-  // ---- 6. Ad poster frames above the windows (original artwork) ----
-  windowSpecs.forEach((win, i) => {
+  // ---- 6. Carriage advertisements (20 fictional designs, reshuffled
+  //         at every station; see ads.ts) ----
+  interface AdSlot {
+    mat: THREE.MeshStandardMaterial;
+    format: AdFormat;
+  }
+  const adSlots: AdSlot[] = [];
+  const addAdSlot = (
+    format: AdFormat,
+    w: number,
+    h: number,
+    x: number,
+    y: number,
+    z: number,
+    ry = 0,
+  ) => {
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.38,
+      roughness: 0.35,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = ry;
+    carGroup.add(mesh);
+    adSlots.push({ mat, format });
+  };
+
+  // 6a. Lightbox frames above the windows
+  for (const win of windowSpecs) {
     darkGeos.push(placed(box(1.26, 0.36, 0.04), win.x, 2.1, -CAR_HALF_WIDTH + 0.03));
-    const posterTex = posterTexture(i);
-    const poster = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.18, 0.3),
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        ...mapEmissive(posterTex),
-        emissive: 0xffffff,
-        emissiveIntensity: 0.38,
-        roughness: 0.35,
-      }),
-    );
-    poster.position.set(win.x, 2.1, -CAR_HALF_WIDTH + 0.055);
-    carGroup.add(poster);
-  });
+    addAdSlot('lightbox', 1.18, 0.3, win.x, 2.1, -CAR_HALF_WIDTH + 0.055);
+  }
+  // 6b. Hanging banners along the ceiling fascia (camera side)
+  for (const bx of [-4.1, 0, 4.1]) {
+    steelGeos.push(placed(box(3.5, 0.03, 0.03), bx, 2.28, 0.72));
+    addAdSlot('banner', 3.4, 0.34, bx, 2.08, 0.72);
+  }
+  // 6c. Vertical posters on the end bulkheads
+  for (const sign of [-1, 1]) {
+    const ex = sign * CAR_HALF_LENGTH;
+    const inward = -sign;
+    darkGeos.push(placed(box(0.04, 1.12, 0.84), ex + inward * 0.04, 1.32, -0.95));
+    addAdSlot('poster', 0.74, 1.02, ex + inward * 0.07, 1.32, -0.95, inward * Math.PI / 2);
+  }
+  // 6d. Window stickers
+  for (const wx of [-5.5, -2.0, 2.0, 5.5]) {
+    addAdSlot('sticker', 0.56, 0.28, wx + 0.32, 1.66, -CAR_HALF_WIDTH + 0.045);
+  }
+
+  let adAssignment: number[] = [];
+  const refreshAds = () => {
+    adAssignment = assignAds(adSlots.length, adAssignment);
+    adSlots.forEach((slot, i) => {
+      const tex = adTexture(AD_DESIGNS[adAssignment[i]], slot.format);
+      slot.mat.map = tex;
+      slot.mat.emissiveMap = tex;
+      slot.mat.emissiveIntensity = tex ? 0.38 : 0;
+      slot.mat.needsUpdate = true;
+    });
+  };
+  refreshAds();
 
   // ---- 7. Wall signs (priority / prohibitions / emergency / extinguisher) ----
   const signPlanes = new Map<SignKind, THREE.BufferGeometry[]>();
@@ -882,6 +933,7 @@ export function createMrtScene(): MrtSceneContext {
   let strapAngle = 0;
   let strapVel = 0;
   let shakeTime = 0;
+  let lastAdStation = -1;
 
   const syncStraps = (timeMs: number) => {
     strapData.forEach((s, i) => {
@@ -905,7 +957,15 @@ export function createMrtScene(): MrtSceneContext {
     get strapAngle() {
       return strapAngle;
     },
+    refreshAds,
+    adDesignIds: () => adAssignment.map((i) => AD_DESIGNS[i].id),
     setStation(currentIndex: number, direction: 1 | -1, ledText: string) {
+      // Ads reshuffle once per station (setStation also fires on phase
+      // changes within the same station).
+      if (currentIndex !== lastAdStation) {
+        if (lastAdStation !== -1) refreshAds();
+        lastAdStation = currentIndex;
+      }
       const names = BANNAN_STATIONS.map((st) => st.name);
       routeDyn.update((ctx, w, h) =>
         drawBannanRouteMap(ctx, w, h, names, currentIndex, direction),

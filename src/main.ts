@@ -550,6 +550,8 @@ async function bootstrap() {
     sound,
     phaseTimer: () => phaseTimer,
     segSeconds: SEGMENT_SECONDS,
+    adDesignIds: () => mrtScene.adDesignIds(),
+    refreshAds: () => mrtScene.refreshAds(),
     drawCalls: () => renderer.info.render.calls,
     triangles: () => renderer.info.render.triangles,
   };
