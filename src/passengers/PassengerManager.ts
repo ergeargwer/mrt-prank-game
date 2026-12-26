@@ -8,17 +8,26 @@ import type {
   Vec3,
 } from '../types';
 import { GNM_PASSENGER_COUNT, gnmMassKg, PassengerRig, randomAppearance } from './PassengerRig';
-import { araPassengerForIndex } from './AraPassenger';
+import {
+  araPassengerForIndex,
+  PASSENGER_POOL_SIZE,
+  WIFE_POOL_ID,
+} from './AraPassenger';
 import {
   assignGrips,
   knockdownScoreMultiplier,
   sampleStability,
   type GripAssignment,
 } from './GripPoints';
+import type { ExchangePlan, Rng } from '../game/Stations';
 
 export const MAX_DYNAMIC_RAGDOLLS = 16;
 const RECOVERY_REST_SECONDS = 1.5;
 const RECOVERY_LERP_SECONDS = 0.5;
+/** Door centres on the back wall (scene doors at x = ±3.9, z = -1.45). */
+export const DOOR_XS = [-3.9, 3.9];
+const PLATFORM_Z = -2.35;
+const WALK_SPEED = 0.92; // m/s, brisk commuter pace
 
 export interface KnockdownScoreEvent {
   passengerId: number;
@@ -39,8 +48,22 @@ export interface PassengerSlotInfo {
   pose: PoseType;
 }
 
+interface WalkState {
+  kind: 'board' | 'alight';
+  waypoints: Vec3[];
+  /** Seconds to wait before starting (stagger through the doors). */
+  delay: number;
+  phase: number;
+  /** Pose/grip to assume on arrival (boarders). */
+  finalPose: PoseType;
+  finalGrip: GripAssignment | null;
+}
+
 interface ManagedPassenger {
+  /** Slot index; also the physics passenger id. */
   id: number;
+  /** Pool id (which of the 48 people this is). */
+  poolId: number;
   rig: PassengerRig;
   handle: RagdollHandle;
   state: PassengerState;
@@ -50,6 +73,9 @@ interface ManagedPassenger {
   stability: number; // knockdown forceRatio threshold, ~0.22 .. 1.2
   scoreMultiplier: number;
   massKg: number;
+  /** Stations ridden since boarding (alighting preference). */
+  rideStations: number;
+  walk: WalkState | null;
   restTimer: number;
   recoverTimer: number;
   pendingImpulse: Vec3 | null;
@@ -77,63 +103,55 @@ const PART_KEYS: RagdollPartKey[] = [
 // Stability tiers live in GripPoints.stabilityRange: gripping a strap
 // ring or pole resists ~1.5-2x a free-standing passenger, seated most.
 
-export function generatePassengerLayout(count: PassengerCountOption): PassengerSlotInfo[] {
-  // Hand-curated collision-free grid inside MRT aisle & door zones,
-  // plus seated passengers on the benches (seat bays x -5.45/0/5.45,
-  // bench centre |z| = 1.18, top y = 0.46; seated root y = 0.01 puts
-  // the pelvis on the bench). Seated slots replace standing slots, so
-  // totals stay 12/18/24: 4 seated at 12, 6 seated at 18/24. All
-  // spawns are Ara models; seated ones use the procedural seated pose.
-  // Poles are at (±2.6, ±0.52) and (0, ±0.82); seats occupy |z| >= 0.92.
-  // Standing slots sit within arm reach of a strap ring (rails z=±0.46,
-  // rings every 0.86m) or a pole so the grip IK can plant the palm on
-  // the handhold; see GripPoints.assignGrips.
-  const candidateSlots: PassengerSlotInfo[] = [
-    { x: -5.1, z: -0.42, yaw: 0, pose: 'grab' },
-    { x: -1.9, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
-    { x: 1.55, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
-    { x: -5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
-    { x: -2.0, z: -0.44, yaw: 0, pose: 'grab' },
-    { x: -1.9, z: 0.42, yaw: Math.PI, pose: 'phone' },
-    { x: -0.95, z: -0.28, yaw: 0, pose: 'idle' },
-    { x: -0.35, z: -0.44, yaw: 0, pose: 'grab' },
-    { x: 0.55, z: 0.44, yaw: Math.PI, pose: 'grab' },
-    { x: 1.0, z: -0.2, yaw: -Math.PI * 0.5, pose: 'phone' },
-    { x: 5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
-    { x: 2.0, z: 0.44, yaw: Math.PI, pose: 'grab' },
-    { x: 3.2, z: -0.25, yaw: 0.4, pose: 'idle' },
-    { x: 3.6, z: 0.44, yaw: Math.PI, pose: 'grab' },
-    { x: 0.75, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
-    { x: 5.0, z: 0.42, yaw: Math.PI, pose: 'grab' },
-    // Extra slots for 18 & 24 stress-test densities
-    { x: -4.7, z: 0.05, yaw: Math.PI * 0.5, pose: 'idle' },
-    { x: -5.45, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
-    { x: -2.55, z: 0.0, yaw: Math.PI * 0.5, pose: 'phone' },
-    { x: 2.55, z: 0.0, yaw: -Math.PI * 0.5, pose: 'phone' },
-    { x: -3.3, z: -0.45, yaw: 0, pose: 'grab' },
-    { x: 1.35, z: 0.45, yaw: Math.PI, pose: 'grab' },
-    { x: -0.15, z: 0.35, yaw: Math.PI * 0.85, pose: 'phone' },
-    { x: 0.15, z: -0.35, yaw: -0.15, pose: 'idle' },
-  ];
+/**
+ * All 24 slots in the car (6 seated incl. 3 priority-bay seats at
+ * |x| = 5.45, 18 standing). Hand-curated collision-free grid inside
+ * the aisle & door zones; bench centre |z| = 1.18, top y = 0.46,
+ * seated root y = 0.01 puts the pelvis on the bench. Poles are at
+ * (±2.6, ±0.52) and (0, ±0.82); seats occupy |z| >= 0.92. Standing
+ * slots sit within arm reach of a strap ring (rails z=±0.46, rings
+ * every 0.86m) or a pole so grip IK can plant the palm on the
+ * handhold; see GripPoints.assignGrips. Slot order is spread across
+ * the car so the first 16/20 slots already look like a full car.
+ */
+export const PASSENGER_SLOTS: PassengerSlotInfo[] = [
+  { x: -5.1, z: -0.42, yaw: 0, pose: 'grab' },
+  { x: -1.9, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
+  { x: 1.55, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
+  { x: -5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
+  { x: -2.0, z: -0.44, yaw: 0, pose: 'grab' },
+  { x: -1.9, z: 0.42, yaw: Math.PI, pose: 'phone' },
+  { x: -0.95, z: -0.28, yaw: 0, pose: 'idle' },
+  { x: -0.35, z: -0.44, yaw: 0, pose: 'grab' },
+  { x: 0.55, z: 0.44, yaw: Math.PI, pose: 'grab' },
+  { x: 1.0, z: -0.2, yaw: -Math.PI * 0.5, pose: 'phone' },
+  { x: 5.45, y: 0.01, z: -1.24, yaw: 0, pose: 'seated' },
+  { x: 2.0, z: 0.44, yaw: Math.PI, pose: 'grab' },
+  { x: 3.2, z: -0.25, yaw: 0.4, pose: 'idle' },
+  { x: 3.6, z: 0.44, yaw: Math.PI, pose: 'grab' },
+  { x: 0.75, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
+  { x: 5.0, z: 0.42, yaw: Math.PI, pose: 'grab' },
+  { x: -4.7, z: 0.05, yaw: Math.PI * 0.5, pose: 'idle' },
+  { x: -5.45, y: 0.01, z: 1.24, yaw: Math.PI, pose: 'seated' },
+  { x: -2.55, z: 0.0, yaw: Math.PI * 0.5, pose: 'phone' },
+  { x: 2.55, z: 0.0, yaw: -Math.PI * 0.5, pose: 'phone' },
+  { x: -3.3, z: -0.45, yaw: 0, pose: 'grab' },
+  { x: 1.35, z: 0.45, yaw: Math.PI, pose: 'grab' },
+  { x: -0.15, z: 0.35, yaw: Math.PI * 0.85, pose: 'phone' },
+  { x: 0.15, z: -0.35, yaw: -0.15, pose: 'idle' },
+];
 
-  // Spread across whole car cleanly even at 12 passengers
-  if (count === 12) {
-    return [
-      candidateSlots[0],
-      candidateSlots[1],
-      candidateSlots[3],
-      candidateSlots[4],
-      candidateSlots[5],
-      candidateSlots[7],
-      candidateSlots[8],
-      candidateSlots[10],
-      candidateSlots[11],
-      candidateSlots[12],
-      candidateSlots[14],
-      candidateSlots[15],
-    ];
+export function generatePassengerLayout(count: PassengerCountOption): PassengerSlotInfo[] {
+  return PASSENGER_SLOTS.slice(0, count);
+}
+
+function shuffled<T>(items: T[], rng: Rng): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
   }
-  return candidateSlots.slice(0, count);
+  return arr;
 }
 
 export class PassengerManager {
@@ -151,80 +169,374 @@ export class PassengerManager {
     this.physics = physics;
   }
 
-  spawnPassengers(count: PassengerCountOption): void {
+  /** Pool ids currently in the car (including mid-boarding walkers). */
+  getOnboardPoolIds(): number[] {
+    return this.passengers.map((p) => p.poolId);
+  }
+
+  getOnboardCount(): number {
+    // Alighting walkers have left the car for counting purposes, so the
+    // HUD never shows >24 mid-exchange while boarders stream in.
+    return this.passengers.filter((p) => p.walk?.kind !== 'alight').length;
+  }
+
+  /** Stations ridden per pool id, for exchange planning. */
+  getRideStations(): Map<number, number> {
+    return new Map(this.passengers.map((p) => [p.poolId, p.rideStations]));
+  }
+
+  isExchanging(): boolean {
+    return this.passengers.some((p) => p.state === 'walking');
+  }
+
+  /**
+   * Initial load: the wife plus a random draw from the 48-person pool.
+   * Seated slots go to the oldest sit-capable passengers (priority
+   * bays first); the wife takes a standing grab slot.
+   */
+  spawnPassengers(count: PassengerCountOption, rng: Rng = Math.random): void {
     this.clear();
-    const layout = generatePassengerLayout(count);
-    // Assign handholds first: standing passengers near a strap ring or
-    // pole grip it (IK palm contact), which raises their knockdown
-    // resistance and score value. Seated passengers never grip.
+    const slotIndices = PASSENGER_SLOTS.map((_, i) => i).slice(0, count);
+    const others = shuffled(
+      Array.from({ length: PASSENGER_POOL_SIZE }, (_, i) => i).filter(
+        (id) => id !== WIFE_POOL_ID,
+      ),
+      rng,
+    ).slice(0, count - 1);
+    const poolIds = [WIFE_POOL_ID, ...others];
+    const assignments = this.assignSlots(poolIds, slotIndices, rng);
     const grips = assignGrips(
-      layout,
-      layout.map((_, idx) => araPassengerForIndex(idx) !== null),
+      assignments.map((a) => ({ ...PASSENGER_SLOTS[a.slotIndex], pose: a.pose })),
+      assignments.map(() => true),
+    );
+    assignments.forEach((a, i) => {
+      this.createPassenger(a.poolId, a.slotIndex, a.pose, grips[i]);
+    });
+  }
+
+  /**
+   * Match people to slots: seated slots (priority bays first) to the
+   * oldest sit-capable people, standing slots random poses. The wife
+   * always stands (she grips a ring, bag in the other hand).
+   */
+  private assignSlots(
+    poolIds: number[],
+    slotIndices: number[],
+    rng: Rng,
+  ): Array<{ poolId: number; slotIndex: number; pose: PoseType }> {
+    const seatedSlots = slotIndices
+      .filter((i) => PASSENGER_SLOTS[i].pose === 'seated')
+      .sort(
+        (a, b) =>
+          Math.abs(PASSENGER_SLOTS[b].x) - Math.abs(PASSENGER_SLOTS[a].x),
+      );
+    const standingSlots = shuffled(
+      slotIndices.filter((i) => PASSENGER_SLOTS[i].pose !== 'seated'),
+      rng,
+    );
+    const byAgeDesc = [...poolIds].sort(
+      (a, b) =>
+        (araPassengerForIndex(b)?.ageYears ?? 0) -
+        (araPassengerForIndex(a)?.ageYears ?? 0),
+    );
+    const result: Array<{ poolId: number; slotIndex: number; pose: PoseType }> = [];
+    const seatedPeople = byAgeDesc
+      .filter(
+        (id) => id !== WIFE_POOL_ID && (araPassengerForIndex(id)?.canSit ?? false),
+      )
+      .slice(0, seatedSlots.length);
+    seatedSlots.forEach((slotIndex, i) => {
+      const poolId = seatedPeople[i];
+      if (poolId !== undefined) result.push({ poolId, slotIndex, pose: 'seated' });
+    });
+    const seatedSet = new Set(result.map((r) => r.poolId));
+    const usedSlots = new Set(result.map((r) => r.slotIndex));
+    const restPeople = shuffled(
+      poolIds.filter((id) => !seatedSet.has(id)),
+      rng,
+    );
+    const restSlots = [
+      ...standingSlots,
+      ...seatedSlots.filter((i) => !usedSlots.has(i)),
+    ];
+    restPeople.forEach((poolId, i) => {
+      const slotIndex = restSlots[i];
+      const slot = PASSENGER_SLOTS[slotIndex];
+      const pose: PoseType =
+        slot.pose === 'seated'
+          ? 'seated'
+          : poolId === WIFE_POOL_ID
+            ? 'grab'
+            : rng() < 0.55
+              ? 'grab'
+              : rng() < 0.65
+                ? 'phone'
+                : 'idle';
+      result.push({ poolId, slotIndex, pose });
+    });
+    return result;
+  }
+
+  private createPassenger(
+    poolId: number,
+    slotIndex: number,
+    pose: PoseType,
+    grip: GripAssignment | null,
+    startPos?: Vec3,
+    startYaw?: number,
+  ): ManagedPassenger {
+    const slot = PASSENGER_SLOTS[slotIndex];
+    const araPassenger = araPassengerForIndex(poolId);
+    const appearance = randomAppearance(poolId);
+    // GNM fallback bodies have baked scale; pin rig dimensions to 1.0.
+    const gnmIndex = poolId < GNM_PASSENGER_COUNT ? poolId : null;
+    appearance.heightScale = 1;
+    appearance.widthScale = 1;
+    appearance.massKg = araPassenger?.massKg ?? gnmMassKg(gnmIndex ?? 0);
+    const pos = startPos ?? { x: slot.x, y: slot.y ?? 0, z: slot.z };
+    const rig = new PassengerRig(
+      pos,
+      startYaw ?? slot.yaw,
+      pose,
+      appearance,
+      gnmIndex,
+      araPassenger,
+      grip,
+    );
+    this.rootGroup.add(rig.visualGroup);
+    const handle = this.physics.createPassengerRagdoll(
+      poolId, // physics id = pool id (unique even while a slot changes hands)
+      appearance.massKg,
+      rig.partSpecs,
+      rig.jointSpecs,
+    );
+    const managed: ManagedPassenger = {
+      id: slotIndex,
+      poolId,
+      rig,
+      handle,
+      state: 'standing',
+      pose,
+      grip,
+      stability: sampleStability(pose, grip),
+      scoreMultiplier: knockdownScoreMultiplier(pose, grip),
+      massKg: appearance.massKg,
+      rideStations: 0,
+      walk: null,
+      restTimer: 0,
+      recoverTimer: 0,
+      pendingImpulse: null,
+      pendingSpin: null,
+      queuedAtTime: 0,
+      chainDepth: 0,
+      lastScoredPos: { x: slot.x, y: 0.9, z: slot.z },
+      hasScoredLaunch: false,
+      flashTimer: 0,
+    };
+    this.passengers.push(managed);
+    this.byId.set(poolId, managed);
+    return managed;
+  }
+
+  private removePassenger(p: ManagedPassenger): void {
+    this.physics.removePassengerRagdoll(p.handle);
+    this.rootGroup.remove(p.rig.visualGroup);
+    p.rig.dispose();
+    this.passengers = this.passengers.filter((q) => q !== p);
+    this.byId.delete(p.poolId);
+  }
+
+  /**
+   * Rebuild a passenger in place with a new pose/grip (stand up from a
+   * seat to alight, sit down / take a grip after boarding). The Ara
+   * model is cached, so the swap is instant.
+   */
+  private rebuildPassenger(
+    p: ManagedPassenger,
+    pose: PoseType,
+    grip: GripAssignment | null,
+  ): ManagedPassenger {
+    const { poolId, id: slotIndex, rideStations } = p;
+    const pos = { ...p.rig.homePos };
+    const yaw = p.rig.homeYaw;
+    this.removePassenger(p);
+    const next = this.createPassenger(poolId, slotIndex, pose, grip, pos, yaw);
+    next.rideStations = rideStations;
+    return next;
+  }
+
+  /** Snap everyone back to standing (doors opening: no ragdolls mid-dwell). */
+  resetAllStanding(): void {
+    for (const p of this.passengers) {
+      if (p.state === 'ragdoll' || p.state === 'queued' || p.state === 'recovering') {
+        p.state = 'standing';
+        p.chainDepth = 0;
+        p.pendingImpulse = null;
+        p.pendingSpin = null;
+        const slot = PASSENGER_SLOTS[p.id];
+        p.rig.setHome({ x: slot.x, y: slot.y ?? 0, z: slot.z }, slot.yaw);
+        p.rig.applyStandingAnimation(this.elapsedSec, 0, 0);
+        const targets = p.rig.getBoneWorldTransforms();
+        p.rig.syncVisualsToTransforms(targets);
+        this.physics.setPassengerMode(p.handle, false, targets);
+      }
+    }
+  }
+
+  /**
+   * Start the dwell exchange: alighting passengers walk to the nearer
+   * door and out to the platform; boarders enter from the platform
+   * and walk the aisle to their slot (seated slots to the oldest
+   * sit-capable boarders, priority bays first). Paths run along the
+   * centre aisle so nobody crosses the seat rows.
+   */
+  beginExchange(plan: ExchangePlan, rng: Rng = Math.random): void {
+    this.resetAllStanding();
+    for (const p of this.passengers) p.rideStations += 1;
+
+    const alightSet = new Set(plan.alightIds);
+    const alighting = this.passengers.filter((p) => alightSet.has(p.poolId));
+    const freedSlots = alighting.map((p) => p.id);
+    const occupied = new Set(this.passengers.map((p) => p.id));
+    const emptySlots = PASSENGER_SLOTS.map((_, i) => i).filter(
+      (i) => !occupied.has(i),
+    );
+    const boardSlots = [...freedSlots, ...emptySlots].slice(
+      0,
+      plan.boardIds.length,
+    );
+    const assignments = this.assignSlots(plan.boardIds, boardSlots, rng);
+    const reservedGrips = this.passengers
+      .filter((p) => !alightSet.has(p.poolId) && p.grip)
+      .map((p) => p.grip as GripAssignment);
+    const grips = assignGrips(
+      assignments.map((a) => ({ ...PASSENGER_SLOTS[a.slotIndex], pose: a.pose })),
+      assignments.map(() => true),
+      reservedGrips,
     );
 
-    layout.forEach((slot, idx) => {
-      const appearance = randomAppearance(idx);
-      // All passengers (up to 24) are GNM-generated bodies; their geometry scale is
-      // baked in, so pin the rig dimensions to the tuned default (1.0).
-      const gnmIndex = idx < GNM_PASSENGER_COUNT ? idx : null;
-      if (gnmIndex !== null) {
-        appearance.heightScale = 1;
-        appearance.widthScale = 1;
-        appearance.massKg = gnmMassKg(gnmIndex);
-      }
-      // Every spawn is an Ara GLB passenger (GNM is load-failure
-      // fallback only); slot pose drives the procedural seated/phone
-      // overlay, grip IK and stability tiers as before.
-      const araPassenger = araPassengerForIndex(idx);
-      const pose: PoseType = slot.pose;
-      if (araPassenger) appearance.massKg = araPassenger.massKg;
-      const grip = grips[idx];
-      const rig = new PassengerRig(
-        { x: slot.x, y: slot.y ?? 0, z: slot.z },
-        slot.yaw,
-        pose,
-        appearance,
-        gnmIndex,
-        araPassenger,
-        grip,
-      );
-      this.rootGroup.add(rig.visualGroup);
-
-      const handle = this.physics.createPassengerRagdoll(
-        idx,
-        appearance.massKg,
-        rig.partSpecs,
-        rig.jointSpecs,
-      );
-
-      const managed: ManagedPassenger = {
-        id: idx,
-        rig,
-        handle,
-        state: 'standing',
-        pose,
-        grip,
-        stability: sampleStability(pose, grip),
-        scoreMultiplier: knockdownScoreMultiplier(pose, grip),
-        massKg: appearance.massKg,
-        restTimer: 0,
-        recoverTimer: 0,
-        pendingImpulse: null,
-        pendingSpin: null,
-        queuedAtTime: 0,
-        chainDepth: 0,
-        lastScoredPos: { x: slot.x, y: 0.9, z: slot.z },
-        hasScoredLaunch: false,
-        flashTimer: 0,
+    // Alighting first, staggered; seated passengers stand up first.
+    alighting.forEach((orig, i) => {
+      let p = orig;
+      if (p.pose === 'seated') p = this.rebuildPassenger(p, 'idle', null);
+      p.grip = null;
+      const slot = PASSENGER_SLOTS[p.id];
+      const doorX = Math.abs(slot.x - DOOR_XS[0]) < Math.abs(slot.x - DOOR_XS[1])
+        ? DOOR_XS[0]
+        : DOOR_XS[1];
+      p.state = 'walking';
+      p.walk = {
+        kind: 'alight',
+        delay: i * 0.32,
+        phase: rng() * Math.PI * 2,
+        finalPose: 'idle',
+        finalGrip: null,
+        waypoints: [
+          { x: slot.x, y: 0, z: 0 },
+          { x: doorX, y: 0, z: -0.55 },
+          { x: doorX + (i % 3 - 1) * 0.28, y: 0, z: PLATFORM_Z },
+          { x: doorX + (i % 3 - 1) * 0.5, y: 0, z: PLATFORM_Z - 0.9 },
+        ],
       };
-      this.passengers.push(managed);
-      this.byId.set(idx, managed);
     });
+
+    // Boarders wait on the platform, then file in behind the alighting.
+    assignments.forEach((a, i) => {
+      const slot = PASSENGER_SLOTS[a.slotIndex];
+      const doorX = Math.abs(slot.x - DOOR_XS[0]) < Math.abs(slot.x - DOOR_XS[1])
+        ? DOOR_XS[0]
+        : DOOR_XS[1];
+      const start: Vec3 = {
+        x: doorX + (i % 3 - 1) * 0.34,
+        y: 0,
+        z: PLATFORM_Z - 0.35,
+      };
+      const p = this.createPassenger(
+        a.poolId,
+        a.slotIndex,
+        'idle',
+        null,
+        start,
+        0,
+      );
+      p.state = 'walking';
+      p.walk = {
+        kind: 'board',
+        delay: 0.9 + i * 0.38,
+        phase: rng() * Math.PI * 2,
+        finalPose: a.pose,
+        finalGrip: grips[i],
+        waypoints: [
+          { x: doorX + (i % 3 - 1) * 0.22, y: 0, z: -0.55 },
+          { x: slot.x, y: 0, z: 0 },
+          { x: slot.x, y: slot.y ?? 0, z: slot.z },
+        ],
+      };
+    });
+  }
+
+  /** Advance one walking passenger; returns true when finished. */
+  private updateWalker(p: ManagedPassenger, dt: number): boolean {
+    const walk = p.walk;
+    if (!walk) return true;
+    if (walk.delay > 0) {
+      walk.delay -= dt;
+      // Wait standing (platform / seat) with idle sway.
+      p.rig.applyStandingAnimation(this.elapsedSec, 0, 0);
+      const transforms = p.rig.getBoneWorldTransforms();
+      p.rig.syncVisualsToTransforms(transforms);
+      this.physics.updateKinematicParts(p.handle, transforms, dt);
+      return false;
+    }
+    const target = walk.waypoints[0];
+    if (!target) return true;
+    const pos = p.rig.homePos;
+    const dx = target.x - pos.x;
+    const dz = target.z - pos.z;
+    const dist = Math.hypot(dx, dz);
+    const step = WALK_SPEED * dt;
+    let next: Vec3;
+    let yaw = p.rig.homeYaw;
+    if (dist <= step) {
+      next = { ...target };
+      walk.waypoints.shift();
+      walk.phase += dist * 3.6;
+    } else {
+      next = {
+        x: pos.x + (dx / dist) * step,
+        y: pos.y + (target.y - pos.y) * (step / dist),
+        z: pos.z + (dz / dist) * step,
+      };
+      yaw = Math.atan2(dx, dz);
+      walk.phase += step * 3.6;
+    }
+    p.rig.setHome(next, yaw);
+    p.rig.applyWalkingAnimation(this.elapsedSec, walk.phase);
+    const transforms = p.rig.getBoneWorldTransforms();
+    p.rig.syncWalking(transforms, walk.phase);
+    this.physics.updateKinematicParts(p.handle, transforms, dt);
+    return walk.waypoints.length === 0;
+  }
+
+  private finishWalk(p: ManagedPassenger): void {
+    const walk = p.walk;
+    if (!walk) return;
+    if (walk.kind === 'alight') {
+      this.removePassenger(p);
+      return;
+    }
+    // Arrived at the slot: assume final pose/grip facing the slot yaw.
+    const slot = PASSENGER_SLOTS[p.id];
+    const next = this.rebuildPassenger(p, walk.finalPose, walk.finalGrip);
+    next.rig.setHome({ x: slot.x, y: slot.y ?? 0, z: slot.z }, slot.yaw);
+    next.state = 'standing';
+    next.walk = null;
   }
 
   /** Grip / resistance info per passenger (tests, HUD, debugging). */
   getGripInfo(): Array<{
     id: number;
+    poolId: number;
     pose: PoseType;
     grip: GripAssignment | null;
     stability: number;
@@ -233,6 +545,7 @@ export class PassengerManager {
   }> {
     return this.passengers.map((p) => ({
       id: p.id,
+      poolId: p.poolId,
       pose: p.pose,
       grip: p.grip,
       stability: p.stability,
@@ -242,19 +555,11 @@ export class PassengerManager {
   }
 
   getActiveRagdollCount(): number {
-    let n = 0;
-    for (const p of this.passengers) {
-      if (p.state === 'ragdoll') n++;
-    }
-    return n;
+    return this.passengers.filter((p) => p.state === 'ragdoll').length;
   }
 
   getQueuedCount(): number {
-    let n = 0;
-    for (const p of this.passengers) {
-      if (p.state === 'queued') n++;
-    }
-    return n;
+    return this.passengers.filter((p) => p.state === 'queued').length;
   }
 
   /**
@@ -347,6 +652,12 @@ export class PassengerManager {
         nextQueued.pendingImpulse ?? { x: 2.5, y: 1.0, z: 0 },
         nextQueued.pendingSpin ?? { x: 0, y: 0, z: -2 },
       );
+    }
+
+    // Walkers first (finishing one may remove/rebuild it).
+    for (const p of [...this.passengers]) {
+      if (p.state !== 'walking') continue;
+      if (this.updateWalker(p, dt)) this.finishWalk(p);
     }
 
     for (const p of this.passengers) {
@@ -490,7 +801,7 @@ export class PassengerManager {
   }
 
   clear(): void {
-    for (const p of this.passengers) {
+    for (const p of [...this.passengers]) {
       this.physics.removePassengerRagdoll(p.handle);
       this.rootGroup.remove(p.rig.visualGroup);
       p.rig.dispose();

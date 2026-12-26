@@ -67,3 +67,57 @@
   face_mask 實為黑色頭套（16/19/20 移除，改帽子/髮型/髮色區分）；
   set_pantsuit outfitTint 未生效（17 改 toigo_female_suit）；female_sportsuit01 crop top 過短（23 改 tank_top+cargo_shorts）。
 - 分件服裝平鋪紋理使 prims 升至 6–8 → optimize-ara-model.py 新增 repeat-bake atlas 合併，prims 降至 2–3。
+
+## 第二池（passenger-24 … passenger-47，2026-12-26 新增）
+
+同上管線（ara tgz 重新解壓至 `~/workspace/.ara-pool2-work/ara-pkg`，工作目錄 `~/workspace/.ara-pool2-work`）。
+seed = 2400 + index、asian=1；身高為原始匯出 GLB 的 POSITION bbox Y 量測（最終檔已量化，不可直接量）。
+
+| index | 標籤 | 年齡性別 | 身高m | 服裝/攜帶 | 三角面 | KB | primitives | 檔名 |
+|---|---|---|---|---|---|---|---|---|
+| 24 | 高中女生 | 15F | 1.51 | school_shirt + trousers, carry=backpack, hair=elvs_double_mh_braid #201410 | 10,095 | 337 | 3 | `passenger-24.glb` |
+| 25 | 高中男生 | 16M | 1.65 | school_shirt + trousers, carry=backpack, hair=short02 #17120e | 9,854 | 289 | 3 | `passenger-25.glb` |
+| 26 | 上班族女（坐） | 27F | 1.65 | silk_blouse + trousers, carry=handbag, hair=toigo_curled_under_bob #3a2317 | 9,727 | 304 | 3 | `passenger-26.glb` |
+| 27 | 上班族男（坐） | 41M | 1.75 | male_elegantsuit01 #3d3d42, watch, carry=briefcase, hair=short03 #222222 | 9,247 | 278 | 3 | `passenger-27.glb` |
+| 28 | 年長女（坐） | 78F | 1.51 | oversized_tee + cargo_pants, carry=straw_tote, hair=rehmanpolanski_hair_bun_brown #d8d8d8 | 9,820 | 322 | 3 | `passenger-28.glb` |
+| 29 | 年長男（坐） | 80M | 1.59 | camp_shirt + trousers, fedora_cocked, carry=none, hair=short01 #cfcfcf | 9,942 | 364 | 3 | `passenger-29.glb` |
+| 30 | 觀光客女 | 33F | 1.68 | tropical_short_shirt + resort_shorts, carry=backpack, hair=long01 #4a2c17 | 10,042 | 355 | 3 | `passenger-30.glb` |
+| 31 | 觀光客男 | 36M | 1.78 | tropical_short_shirt + cargo_shorts, sunglasses, carry=backpack, hair=waves #2b1a10 | 9,488 | 305 | 2 | `passenger-31.glb` |
+| 32 | 運動女（坐） | 26F | 1.72 | tank_top + cargo_shorts, carry=phone, hair=ponytail01 #30180c | 9,266 | 311 | 3 | `passenger-32.glb` |
+| 33 | 運動男 | 29M | 1.81 | football_shirt + cargo_shorts, carry=backpack, hair=skin_cut #0b0b0b | 9,379 | 209 | 2 | `passenger-33.glb` |
+| 34 | 女技師（坐） | 44F | 1.64 | uniform_shirt_long + fatigue_pants, gloves, carry=none, hair=toigo_inverted_bob_with_bangs #241a12 | 10,066 | 284 | 3 | `passenger-34.glb` |
+| 35 | 外送/勞工男 | 38M | 1.77 | uniform_shirt + cargo_pants, carry=backpack, hair=buzz #191919 | 9,294 | 235 | 2 | `passenger-35.glb` |
+| 36 | 大學生女 | 20F | 1.59 | oversized_tee + baggy_jeans, carry=backpack, hair=braid01 #5c3317 | 9,944 | 311 | 3 | `passenger-36.glb` |
+| 37 | 大學生男 | 22M | 1.74 | oversized_tee + cargo_shorts, carry=backpack, hair=crop_taper #100c08 | 9,373 | 224 | 2 | `passenger-37.glb` |
+| 38 | 中年女 | 52F | 1.58 | female_elegantsuit01 #66785a, carry=handbag, hair=toigo_inverted_bob #3f2a1e | 9,696 | 289 | 3 | `passenger-38.glb` |
+| 39 | 中年男（坐） | 58M | 1.74 | male_casualsuit02 #5a6e5a, carry=phone, hair=short04 #555049 | 9,300 | 348 | 3 | `passenger-39.glb` |
+| 40 | 年輕休閒女（坐） | 23F | 1.64 | oversized_tee + resort_shorts, carry=straw_tote, hair=culturalibre_hair_01 #6b3a1f | 8,834 | 364 | 3 | `passenger-40.glb` |
+| 41 | 年輕休閒男（坐） | 25M | 1.80 | camp_shirt + resort_shorts, carry=phone, hair=culturalibre_hair_02 #1f150d | 9,169 | 326 | 3 | `passenger-41.glb` |
+| 42 | 年長女（坐） | 66F | 1.56 | silk_blouse + trousers, carry=handbag, hair=bob02 #b0aca6 | 9,718 | 292 | 3 | `passenger-42.glb` |
+| 43 | 年輕媽媽（坐） | 34F | 1.66 | oversized_tee + cargo_pants, carry=straw_tote, hair=ponytail01 #40260f | 9,258 | 326 | 3 | `passenger-43.glb` |
+| 44 | 上班族女（坐） | 31F | 1.73 | toigo_female_suit #8c4a5a, carry=handbag, hair=toigo_blunt_bob_with_bangs #180f0a | 9,135 | 361 | 3 | `passenger-44.glb` |
+| 45 | 上班族男（坐） | 33M | 1.80 | toigo_male_double-breasted_suit #4a3b31, watch, carry=briefcase, hair=short01 #0f0f12 | 10,103 | 365 | 3 | `passenger-45.glb` |
+| 46 | 高中女生 | 17F | 1.58 | school_shirt + trousers, carry=backpack, hair=elvs_reverse_french_braid_bun #26160d | 10,106 | 338 | 3 | `passenger-46.glb` |
+| 47 | 年長男（坐） | 71M | 1.62 | uniform_camp_shirt + trousers, baseball_cap, carry=phone, hair=none #cccccc | 9,297 | 221 | 2 | `passenger-47.glb` |
+
+### 第二池驗證
+
+- 24 檔全部：skins=1、animations 含 Idle、EXT_meshopt_compression（+ KHR_mesh_quantization）、primitives 2–3（≤5）。
+- 三角面 8,834–10,106（約 9–10k；24/30/34/45/46 略高於 10k，simplify error 上限所致）、每檔 209–365 KB（≤~370KB）。
+- 總大小 7,535,332 bytes = 7.54 MB。
+- 實際身高 1.51–1.81m（全數在 1.50–1.88m 內）；長輩（28/29/42/47）灰白髮。
+- 可坐姿（無 backpack、無長裙/長洋裝）14 名：26、27、28、29、32、34、39、40、41、42、43、44、45、47
+  （44 為及膝裙裝，比照第一池 17 的坐姿認定；38 為及膝洋裝未列入）。
+- 預覽：軟體渲染 contact sheet（Idle t=0.4s）人工檢查 24 名外觀彼此不同、無頭套/缺件，
+  圖檔在工作目錄 `~/workspace/.ara-pool2-work/pool2-contact2.png`（未入 repo）。
+
+### 第二池失敗/重試紀錄
+
+- simplify ratio 非線性：首輪多名落在 10.2–12.2k 面 → ratio 以 (9500/實際面數)^1.7 迭代校正（最多 5 輪，46 號）；
+  40 號首輪 377KB 超標 → 降 ratio 至 8,834 面 / 364KB。
+- 身高迭代：25（1.61→1.65）、28（1.48→1.51，兩次調整）、42（1.50→1.56）調整 height 參數重匯出。
+- 預覽檢查後重產 4 名：45 suit_shirt_tie 軀幹缺失（只剩領口+領帶）→ 改 toigo_male_double-breasted_suit；
+  34 bob01 髮型遮住整張臉 → 改 toigo_inverted_bob_with_bangs；
+  38 female_casualsuit02 為連身短褲、不合 52 歲標籤 → 改 female_elegantsuit01；
+  35 racer_casual_shirt 顏色未生效（灰色）→ 改 uniform_shirt 橘色。
+- 無產出失敗者；24 名全數完成，未複製舊模型。

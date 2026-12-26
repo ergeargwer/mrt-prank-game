@@ -50,9 +50,9 @@ describe('GameLogic', () => {
     const tapCharge = chargeFromHoldSeconds(0.08);
     const longCharge = chargeFromHoldSeconds(CHARGE_MAX_HOLD_SECONDS);
 
-    const tapGame = new GameLogic('rapier', 18);
+    const tapGame = new GameLogic('rapier', 20);
     const tap = tapGame.triggerAction('accelerate', tapCharge);
-    const longGame = new GameLogic('rapier', 18);
+    const longGame = new GameLogic('rapier', 20);
     const long = longGame.triggerAction('accelerate', longCharge);
 
     expect(tap.accepted).toBe(true);
@@ -73,7 +73,7 @@ describe('GameLogic', () => {
   });
 
   it('enforces scaled cooldowns and keeps emergency immediate and strongest', () => {
-    const game = new GameLogic('rapier', 18);
+    const game = new GameLogic('rapier', 20);
     expect(game.speedKmh).toBe(INITIAL_SPEED_KMH);
 
     const accel = game.triggerAction('accelerate', 1);
@@ -93,7 +93,7 @@ describe('GameLogic', () => {
   });
 
   it('does not charge rage when braking a stopped train', () => {
-    const game = new GameLogic('rapier', 18);
+    const game = new GameLogic('rapier', 20);
     game.speedKmh = 0;
     const result = game.triggerAction('decelerate', 1);
     expect(result.accepted).toBe(true);
@@ -104,7 +104,7 @@ describe('GameLogic', () => {
   });
 
   it('accumulates rage, decays slowly, and triggers game over at 100%', () => {
-    const game = new GameLogic('rapier', 18);
+    const game = new GameLogic('rapier', 20);
     game.recordKnockdowns(4, 2, 1);
     expect(game.rage).toBeGreaterThan(0);
     expect(game.totalKnockdowns).toBe(6);
@@ -128,9 +128,9 @@ describe('GameLogic', () => {
 });
 
 describe('Passenger layout & stress cap', () => {
-  it('generates exact 12, 18, and 24 passenger layouts within aisle bounds', () => {
+  it('generates exact 16, 20, and 24 passenger layouts within aisle bounds', () => {
     expect(MAX_DYNAMIC_RAGDOLLS).toBe(16);
-    for (const count of [12, 18, 24] as const) {
+    for (const count of [16, 20, 24] as const) {
       const slots = generatePassengerLayout(count);
       expect(slots).toHaveLength(count);
       for (const s of slots) {

@@ -1,0 +1,38 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-45",
+    "seed": 2445,
+    "gender": 1,
+    "ageYears": 33,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.59,
+    "weight": 0.5,
+    "muscle": 0.45,
+    "skin": "young_asian_male",
+    "eyes": "brown",
+    "hair": "short01",
+    "hairColor": "#0f0f12",
+    "hairTint": "#0f0f12",
+    "shoes": "oxfords",
+    "carry": "briefcase",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "outfit": "toigo_male_double-breasted_suit",
+    "outfitPattern": "solid",
+    "outfitTint": "#4a3b31",
+    "accessories": [
+      "watch"
+    ]
+  }
+}

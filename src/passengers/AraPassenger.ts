@@ -37,42 +37,74 @@ export const ARA_BONE_MAP: Record<RagdollPartKey, string> = {
 };
 
 export interface AraPassengerSpec {
-  /** Spawn index replaced in every passenger-count mode (12/18/24). */
+  /** Pool id (0..47); also the seated/phone variant seed. */
   index: number;
   /** File under public/models/. */
   modelFile: string;
   massKg: number;
   label: string;
+  ageYears: number;
+  /** No backpack / long skirt: can take a seated slot cleanly. */
+  canSit: boolean;
   /** Preferred gripping arm (e.g. wife carries her bag in the left hand). */
   gripSide?: 'Left' | 'Right';
 }
 
+/** The wife rides the whole journey and never alights. */
+export const WIFE_POOL_ID = 6;
+
 /**
- * Full roster: all 24 spawn indices are Ara passengers (wife + 23
- * generated commuters, mass-produced with tools/passengers/*.json and
- * meshopt-compressed to ~300 KB each). GNM bodies remain only as the
- * load-failure fallback. Specs are keyed by spawn index; the same model
- * may stand in one passenger-count mode and sit in another, so every
- * model supports standing / phone / seated procedural poses.
+ * Passenger pool: 48 Ara passengers (wife + 47 generated commuters,
+ * mass-produced with tools/passengers/*.json, meshopt ~300 KB each).
+ * Only 16-24 ride at once; each station exchanges a random subset so
+ * faces change per station. Models load on demand (boarding ids are
+ * prefetched during the preceding run), never all 48 up front.
+ * GNM bodies remain only as the load-failure fallback.
  */
-const NEW_PASSENGER_MASSES: Record<number, number> = {
-  0: 68, 1: 54, 2: 76, 3: 60, 5: 52, 7: 64, 8: 80, 10: 57,
-  12: 70, 13: 49, 14: 66, 15: 74, 16: 58, 17: 62, 18: 45,
-  19: 82, 20: 56, 21: 69, 22: 51, 23: 73,
+// [massKg, ageYears, canSit] per pool id; ages/labels per MANIFEST.md.
+const POOL_META: Record<number, [number, number, boolean]> = {
+  0: [68, 17, false], 1: [54, 16, true], 2: [76, 72, true],
+  3: [60, 58, true], 5: [52, 28, true], 7: [64, 24, true],
+  8: [80, 35, false], 10: [57, 70, true], 12: [70, 19, false],
+  13: [49, 21, false], 14: [66, 62, true], 15: [74, 38, true],
+  16: [58, 48, true], 17: [62, 45, true], 18: [45, 24, false],
+  19: [82, 29, true], 20: [56, 55, true], 21: [69, 18, false],
+  22: [51, 75, true], 23: [73, 34, true],
+  24: [50, 15, false], 25: [58, 16, false], 26: [56, 27, true],
+  27: [74, 41, true], 28: [52, 78, true], 29: [63, 80, true],
+  30: [59, 33, false], 31: [72, 36, false], 32: [57, 26, true],
+  33: [76, 29, false], 34: [64, 44, true], 35: [70, 38, false],
+  36: [53, 20, false], 37: [66, 22, false], 38: [62, 52, true],
+  39: [78, 58, true], 40: [55, 23, true], 41: [68, 25, true],
+  42: [58, 66, true], 43: [60, 34, true], 44: [57, 31, true],
+  45: [71, 33, true], 46: [52, 17, false], 47: [65, 71, true],
+};
+
+const POOL_LABELS: Record<number, string> = {
+  24: '高中女生', 25: '高中男生', 26: '上班族女', 27: '上班族男',
+  28: '年長女', 29: '年長男', 30: '觀光客女', 31: '觀光客男',
+  32: '運動女', 33: '運動男', 34: '女技師', 35: '外送員',
+  36: '大學生女', 37: '大學生男', 38: '中年女', 39: '中年男',
+  40: '年輕休閒女', 41: '年輕休閒男', 42: '年長女', 43: '年輕媽媽',
+  44: '上班族女', 45: '上班族男', 46: '高中女生', 47: '年長男',
 };
 
 export const ARA_PASSENGERS: AraPassengerSpec[] = [
-  ...Object.entries(NEW_PASSENGER_MASSES).map(([index, massKg]) => ({
+  ...Object.entries(POOL_META).map(([index, [massKg, ageYears, canSit]]) => ({
     index: Number(index),
     modelFile: `passenger-${index.padStart(2, '0')}.glb`,
     massKg,
-    label: `passenger ${index}`,
+    label: POOL_LABELS[Number(index)] ?? `passenger ${index}`,
+    ageYears,
+    canSit,
   })),
-  { index: 4, modelFile: 'passenger-b.glb', massKg: 72, label: 'commuter male' },
-  { index: 6, modelFile: 'wife.glb', massKg: 62, label: 'wife', gripSide: 'Right' as const },
-  { index: 9, modelFile: 'passenger-a.glb', massKg: 55, label: 'office female' },
-  { index: 11, modelFile: 'passenger-c.glb', massKg: 58, label: 'elder female' },
+  { index: 4, modelFile: 'passenger-b.glb', massKg: 72, label: 'commuter male', ageYears: 45, canSit: false },
+  { index: 6, modelFile: 'wife.glb', massKg: 62, label: 'wife', ageYears: 50, canSit: true, gripSide: 'Right' as const },
+  { index: 9, modelFile: 'passenger-a.glb', massKg: 55, label: 'office female', ageYears: 32, canSit: true },
+  { index: 11, modelFile: 'passenger-c.glb', massKg: 58, label: 'elder female', ageYears: 68, canSit: true },
 ].sort((a, b) => a.index - b.index);
+
+export const PASSENGER_POOL_SIZE = ARA_PASSENGERS.length;
 
 export function araPassengerForIndex(index: number): AraPassengerSpec | null {
   return ARA_PASSENGERS.find((p) => p.index === index) ?? null;
@@ -96,6 +128,16 @@ function loadModel(modelFile: string): Promise<LoadedModel> {
     modelCache.set(modelFile, promise);
   }
   return promise;
+}
+
+/**
+ * Prefetch a pool model before its owner boards (called during the
+ * preceding run once the exchange plan is known), so boarding never
+ * pops in late. Failures are swallowed: the GNM fallback covers them.
+ */
+export function preloadAraModel(modelFile: string): void {
+  if (typeof window === 'undefined') return;
+  loadModel(modelFile).catch(() => modelCache.delete(modelFile));
 }
 
 const PART_KEYS = Object.keys(ARA_BONE_MAP) as RagdollPartKey[];
@@ -151,8 +193,8 @@ export class AraVisual {
 
   constructor(
     private readonly modelFile: string,
-    private readonly homePos: Vec3,
-    private readonly homeYaw: number,
+    private homePos: Vec3,
+    private homeYaw: number,
     private readonly onReady: () => void,
     /** Test hook: inject a preloaded model instead of fetching the GLB. */
     preloaded?: LoadedModel,
@@ -288,6 +330,71 @@ export class AraVisual {
     this.captureStandingPose();
   }
 
+  /** Move the home slot (boarding/alighting walk drives this). */
+  setHome(pos: Vec3, yaw: number): void {
+    this.homePos = { ...pos };
+    this.homeYaw = yaw;
+  }
+
+  /**
+   * Walking gait overlay for boarding/alighting: procedural leg/arm
+   * swing opposite-phase with knee bend and a small vertical bob, on
+   * top of the Idle clip (Ara exports no walk clip in this pipeline).
+   * `phase` advances with distance travelled so feet roughly match
+   * ground speed instead of sliding.
+   */
+  updateWalking(timeSec: number, phase: number): void {
+    if (!this.ready) return;
+    this.ragdollActive = false;
+    this.recoverFrom = null;
+    this.palmWorldPos = null;
+    const bob = Math.abs(Math.sin(phase)) * 0.035;
+    this.group.position.set(
+      this.homePos.x,
+      this.homePos.y + bob,
+      this.homePos.z,
+    );
+    this.group.rotation.set(0, this.homeYaw, Math.sin(phase) * 0.03);
+    if (this.mixer) {
+      const dt =
+        this.lastIdleTime === null
+          ? 0
+          : THREE.MathUtils.clamp(timeSec - this.lastIdleTime, 0, 0.1);
+      this.mixer.update(dt);
+    }
+    this.lastIdleTime = timeSec;
+    // Restore overlay bones from base, then swing. Negative rotation
+    // about the character's right axis swings a downward limb forward.
+    for (const name of [
+      'Spine1', 'Head',
+      'LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm',
+      'LeftUpLeg', 'LeftLeg', 'LeftFoot',
+      'RightUpLeg', 'RightLeg', 'RightFoot',
+    ]) {
+      const bone = this.bones.get(name);
+      const base = this.basePose.get(name);
+      if (bone && base) bone.quaternion.copy(base);
+    }
+    this.group.updateMatrixWorld(true);
+    const yaw = this.homeYaw;
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const swing = Math.sin(phase);
+    const swingOpp = Math.sin(phase + Math.PI);
+    // Legs: thigh swing + knee bend while the leg swings forward.
+    this.rotateBoneWorld('LeftUpLeg', right, -swing * 0.55);
+    this.rotateBoneWorld('LeftLeg', right, Math.max(0, -swingOpp) * 0.7 + 0.06);
+    this.rotateBoneWorld('LeftFoot', right, swing * 0.18);
+    this.rotateBoneWorld('RightUpLeg', right, -swingOpp * 0.55);
+    this.rotateBoneWorld('RightLeg', right, Math.max(0, -swing) * 0.7 + 0.06);
+    this.rotateBoneWorld('RightFoot', right, swingOpp * 0.18);
+    // Arms counter-swing (smaller than legs; bags keep it subtle).
+    this.rotateBoneWorld('LeftArm', right, -swingOpp * 0.32);
+    this.rotateBoneWorld('LeftForeArm', right, -0.25 - Math.max(0, swingOpp) * 0.2);
+    this.rotateBoneWorld('RightArm', right, -swing * 0.32);
+    this.rotateBoneWorld('RightForeArm', right, -0.25 - Math.max(0, swing) * 0.2);
+    this.rotateBoneWorld('Spine1', right, 0.07);
+    this.rotateBoneWorld('Head', right, -0.04);
+  }
 
   /** Rotate a bone by `angle` about a world axis (parents first). */
   private rotateBoneWorld(name: string, axis: THREE.Vector3, angle: number): void {

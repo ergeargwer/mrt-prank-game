@@ -1,0 +1,45 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-42",
+    "seed": 2442,
+    "gender": 0,
+    "ageYears": 66,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.544,
+    "weight": 0.52,
+    "muscle": 0.24,
+    "skin": "old_asian_female",
+    "eyes": "blackbrown",
+    "hair": "bob02",
+    "hairColor": "#b0aca6",
+    "hairTint": "#b0aca6",
+    "shoes": "shoes01",
+    "carry": "handbag",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "silk_blouse",
+    "bottom": "trousers",
+    "garmentStyles": {
+      "silk_blouse": {
+        "pattern": "solid",
+        "color": "#a8dadc"
+      },
+      "trousers": {
+        "pattern": "solid",
+        "color": "#6d6875"
+      }
+    },
+    "outfit": "none"
+  }
+}

@@ -443,3 +443,153 @@ export function ceilingVentTexture(): THREE.CanvasTexture | null {
   }
   return tex;
 }
+
+/** Canvas texture that can be redrawn per station (route map / LED / platform sign). */
+export interface DynamicTexture {
+  texture: THREE.CanvasTexture | null;
+  update(draw: (ctx: Ctx, w: number, h: number) => void): void;
+}
+
+export function createDynamicTexture(w: number, h: number): DynamicTexture {
+  if (typeof document === 'undefined') {
+    return { texture: null, update: () => undefined };
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return {
+    texture,
+    update(draw) {
+      if (!ctx) return;
+      draw(ctx, w, h);
+      texture.needsUpdate = true;
+    },
+  };
+}
+
+const BANNAN_BLUE = '#0070bd';
+
+/**
+ * Bannan line route strip: 23 stations, passed ones greyed, current
+ * station ringed in blue with its name, direction arrow at the end
+ * the train is heading toward.
+ */
+export function drawBannanRouteMap(
+  ctx: Ctx,
+  w: number,
+  h: number,
+  stationNames: string[],
+  currentIndex: number,
+  direction: 1 | -1,
+): void {
+  ctx.fillStyle = '#f4f6f7';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = BANNAN_BLUE;
+  ctx.fillRect(0, 0, w, 16);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `bold 15px ${FONT}`;
+  ctx.textAlign = 'left';
+  ctx.fillText('板南線 Bannan Line', 14, 13);
+  ctx.textAlign = 'right';
+  ctx.fillText(direction === 1 ? '往 台北南港展覽館 ▶' : '◀ 往 頂埔', w - 14, 13);
+  ctx.textAlign = 'left';
+
+  const x0 = 42;
+  const x1 = w - 42;
+  const y = 58;
+  const n = stationNames.length;
+  const X = (i: number) => x0 + (i / (n - 1)) * (x1 - x0);
+  ctx.strokeStyle = BANNAN_BLUE;
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.moveTo(x0, y);
+  ctx.lineTo(x1, y);
+  ctx.stroke();
+  // Passed segment greyed (behind the direction of travel).
+  ctx.strokeStyle = '#b6c2ca';
+  ctx.beginPath();
+  if (direction === 1) {
+    ctx.moveTo(x0, y);
+    ctx.lineTo(X(currentIndex), y);
+  } else {
+    ctx.moveTo(X(currentIndex), y);
+    ctx.lineTo(x1, y);
+  }
+  ctx.stroke();
+
+  for (let i = 0; i < n; i++) {
+    const passed = direction === 1 ? i < currentIndex : i > currentIndex;
+    const current = i === currentIndex;
+    ctx.fillStyle = current ? BANNAN_BLUE : passed ? '#c3ced4' : '#ffffff';
+    ctx.strokeStyle = current ? '#e03131' : passed ? '#93a5af' : BANNAN_BLUE;
+    ctx.lineWidth = current ? 6 : 4;
+    ctx.beginPath();
+    ctx.arc(X(i), y, current ? 15 : 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  // Current + neighbour names (full 23 names would not fit legibly).
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#123a5c';
+  ctx.font = `bold 34px ${FONT}`;
+  const cx = Math.min(w - 130, Math.max(130, X(currentIndex)));
+  ctx.fillText(stationNames[currentIndex], cx, h - 14);
+  ctx.fillStyle = '#7a8a94';
+  ctx.font = `22px ${FONT}`;
+  const prev = stationNames[currentIndex - direction];
+  const next = stationNames[currentIndex + direction];
+  if (prev) ctx.fillText(prev, Math.max(70, X(currentIndex - direction)), 34);
+  if (next) {
+    ctx.fillStyle = BANNAN_BLUE;
+    ctx.font = `bold 24px ${FONT}`;
+    ctx.fillText(`下一站 ${next}`, Math.min(w - 110, Math.max(110, X(currentIndex + direction))), 34);
+  }
+  ctx.textAlign = 'left';
+}
+
+/** Orange LED board text (本站 / 下一站). */
+export function drawLedBoard(ctx: Ctx, w: number, h: number, text: string): void {
+  ctx.fillStyle = '#0a0d10';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#ffb020';
+  ctx.font = `bold ${Math.floor(h * 0.58)}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, w / 2, h / 2 + 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  for (let y = 0; y < h; y += 5) ctx.fillRect(0, y, w, 2);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+}
+
+/** Platform station name board seen through the open doors. */
+export function drawPlatformSign(
+  ctx: Ctx,
+  w: number,
+  h: number,
+  stationName: string,
+  direction: 1 | -1,
+): void {
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = BANNAN_BLUE;
+  ctx.fillRect(0, 0, w, 54);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `bold 34px ${FONT}`;
+  ctx.textAlign = 'left';
+  ctx.fillText('板南線', 28, 40);
+  ctx.textAlign = 'right';
+  ctx.font = `28px ${FONT}`;
+  ctx.fillText(direction === 1 ? '往 台北南港展覽館' : '往 頂埔', w - 28, 40);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#123a5c';
+  ctx.font = `bold 118px ${FONT}`;
+  ctx.fillText(stationName, w / 2, 196);
+  ctx.fillStyle = BANNAN_BLUE;
+  ctx.fillRect(0, h - 26, w, 26);
+  ctx.textAlign = 'left';
+}

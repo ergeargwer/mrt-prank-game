@@ -142,8 +142,8 @@ export class PassengerRig {
   private readonly tmpQuat = new THREE.Quaternion();
 
   constructor(
-    readonly homePos: Vec3,
-    readonly homeYaw: number,
+    public homePos: Vec3,
+    public homeYaw: number,
     readonly pose: PoseType,
     readonly appearance: PassengerAppearance,
     /** When set, visual meshes come from this GNM-generated person instead
@@ -685,6 +685,61 @@ export class PassengerRig {
 
     b.root.updateMatrixWorld(true);
     this.solveGripIk(strapAngle);
+  }
+
+  /** Move the home slot (boarding/alighting walk drives this). */
+  setHome(pos: Vec3, yaw: number): void {
+    this.homePos = { ...pos };
+    this.homeYaw = yaw;
+    this.bones.root.position.set(pos.x, pos.y, pos.z);
+    this.bones.root.rotation.y = yaw;
+    this.araVisual?.setHome(pos, yaw);
+  }
+
+  /**
+   * Walking pose for boarding/alighting (GNM fallback skeleton; the Ara
+   * visual gets the same phase via syncWalking). Legs/arms swing
+   * opposite-phase; `phase` advances with distance travelled.
+   */
+  applyWalkingAnimation(timeSec: number, phase: number): void {
+    this.lastAnimTimeSec = timeSec;
+    this.lastSwayZ = 0;
+    const b = this.bones;
+    const swing = Math.sin(phase);
+    const swingOpp = Math.sin(phase + Math.PI);
+    b.root.position.set(
+      this.homePos.x,
+      this.homePos.y + Math.abs(Math.cos(phase)) * 0.03,
+      this.homePos.z,
+    );
+    b.root.rotation.set(0, this.homeYaw, Math.sin(phase) * 0.03);
+    b.pelvis.rotation.set(0.05, swing * 0.08, 0);
+    b.torso.rotation.set(0.06, -swing * 0.06, 0);
+    b.neck.rotation.set(-0.03, 0, 0);
+    b.leftHip.rotation.set(-swing * 0.55, 0, -0.03);
+    b.leftKnee.rotation.set(Math.max(0, -swingOpp) * 0.75 + 0.06, 0, 0);
+    b.rightHip.rotation.set(-swingOpp * 0.55, 0, 0.03);
+    b.rightKnee.rotation.set(Math.max(0, -swing) * 0.75 + 0.06, 0, 0);
+    b.leftShoulder.rotation.set(-swingOpp * 0.34, 0, -0.1);
+    b.leftElbow.rotation.set(-0.3 - Math.max(0, swingOpp) * 0.2, 0, 0);
+    b.rightShoulder.rotation.set(-swing * 0.34, 0, 0.1);
+    b.rightElbow.rotation.set(-0.3 - Math.max(0, swing) * 0.2, 0, 0);
+    b.root.updateMatrixWorld(true);
+    this.palmWorldPos = null;
+  }
+
+  /** Sync visuals for the walking state (Ara gait + fallback parts). */
+  syncWalking(
+    transforms: Record<RagdollPartKey, Transform>,
+    phase: number,
+  ): void {
+    this.araVisual?.updateWalking(this.lastAnimTimeSec, phase);
+    (Object.keys(this.partMeshes) as RagdollPartKey[]).forEach((key) => {
+      const meshGroup = this.partMeshes[key];
+      const xf = transforms[key];
+      meshGroup.position.set(xf.position.x, xf.position.y, xf.position.z);
+      meshGroup.quaternion.set(xf.rotation.x, xf.rotation.y, xf.rotation.z, xf.rotation.w);
+    });
   }
 
   /**

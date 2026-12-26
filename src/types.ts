@@ -2,9 +2,15 @@ export type PhysicsEngineType = 'rapier' | 'jolt';
 
 export type PoseType = 'grab' | 'phone' | 'idle' | 'seated';
 
-export type PassengerState = 'standing' | 'queued' | 'ragdoll' | 'recovering';
+export type PassengerState =
+  | 'standing'
+  | 'queued'
+  | 'ragdoll'
+  | 'recovering'
+  | 'walking'; // boarding / alighting during a station dwell
 
-export type PassengerCountOption = 12 | 18 | 24;
+/** Initial onboard density; exchanges keep the car within 16..24. */
+export type PassengerCountOption = 16 | 20 | 24;
 
 export type GameActionType = 'accelerate' | 'decelerate' | 'emergency';
 

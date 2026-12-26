@@ -9,16 +9,19 @@ import {
 } from '../passengers/GripPoints';
 import {
   ceilingVentTexture,
+  createDynamicTexture,
+  drawBannanRouteMap,
+  drawLedBoard,
+  drawPlatformSign,
   extinguisherLabelTexture,
   floorTexture,
-  ledTexture,
   posterTexture,
-  routeMapTexture,
   signTexture,
   wallPanelTexture,
   windowGlassTexture,
   type SignKind,
 } from './carriageTextures';
+import { BANNAN_STATIONS } from '../game/Stations';
 
 export interface MrtSceneContext {
   scene: THREE.Scene;
@@ -26,6 +29,12 @@ export interface MrtSceneContext {
   staticColliders: StaticColliderSpec[];
   /** Current strap swing angle (rad); gripping palms follow the rings. */
   readonly strapAngle: number;
+  /** Update route map / LED / platform signs for a station. */
+  setStation(currentIndex: number, direction: 1 | -1, ledText: string): void;
+  /** 0 = doors closed, 1 = fully open (leaves slide apart). */
+  setDoorOpen01(t: number): void;
+  /** Platform outside the doors (visible while arriving/dwelling). */
+  setPlatformVisible(visible: boolean): void;
   update(dt: number, speedKmh: number, accelGs: number, shakeIntensity: number): void;
   dispose(): void;
 }
@@ -343,20 +352,30 @@ export function createMrtScene(): MrtSceneContext {
   // ---- 4. Sliding doors on the back wall (x = ±3.9, leaf top 1.92) ----
   const routeMapGeos: THREE.BufferGeometry[] = [];
   const ledGeos: THREE.BufferGeometry[] = [];
+  // Sliding leaves are separate tinted meshes (one draw call each) so
+  // they can part at stations; geometry is local to the leaf centre.
+  const doorLeaves: Array<{ mesh: THREE.Mesh; baseX: number; dir: number }> = [];
+  const leafMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.35, metalness: 0.35,
+  });
   for (const dx of [-3.9, 3.9]) {
     for (const side of [-0.36, 0.36]) {
-      doorGeos.push(placed(box(0.68, 1.92, 0.06), dx + side, 0.96, -CAR_HALF_WIDTH - 0.02));
-      // Tall rounded door window with black rubber frame
-      darkGeos.push(placed(frameGeometry(0.46, 1.06, 0.16, 0.05), dx + side, 1.32, -CAR_HALF_WIDTH + 0.015));
-      darkGeos.push(
-        placed(new THREE.ShapeGeometry(roundedRectShape(0.4, 1.0, 0.14), 24), dx + side, 1.32, -CAR_HALF_WIDTH + 0.011),
-      );
-      glassGeos.push(
-        placed(new THREE.ShapeGeometry(roundedRectShape(0.38, 0.98, 0.13), 24), dx + side, 1.32, -CAR_HALF_WIDTH + 0.013),
-      );
-      // Leaf edge seal + kick plate
-      darkGeos.push(placed(box(0.03, 1.92, 0.02), dx + side + Math.sign(side) * 0.325, 0.96, -CAR_HALF_WIDTH + 0.012));
-      steelGeos.push(placed(box(0.6, 0.16, 0.015), dx + side, 0.1, -CAR_HALF_WIDTH + 0.015));
+      const leafGeos = [
+        tinted(placed(box(0.68, 1.92, 0.06), 0, 0.96, 0), 0xd4dade),
+        tinted(placed(frameGeometry(0.46, 1.06, 0.16, 0.05), 0, 1.32, 0.035), 0x232a31),
+        tinted(
+          placed(new THREE.ShapeGeometry(roundedRectShape(0.38, 0.98, 0.13), 24), 0, 1.32, 0.033),
+          0x2b4256,
+        ),
+        tinted(placed(box(0.03, 1.92, 0.02), Math.sign(side) * 0.325, 0.96, 0.032), 0x232a31),
+        tinted(placed(box(0.6, 0.16, 0.015), 0, 0.1, 0.035), 0xe9eff4),
+      ];
+      const unified = leafGeos.map((g) => (g.index ? g.toNonIndexed() : g));
+      const leaf = new THREE.Mesh(mergeGeometries(unified), leafMat);
+      leaf.position.set(dx + side, 0, -CAR_HALF_WIDTH - 0.02);
+      leaf.receiveShadow = true;
+      carGroup.add(leaf);
+      doorLeaves.push({ mesh: leaf, baseX: dx + side, dir: Math.sign(side) });
     }
     // Centre rubber seal where the leaves meet
     darkGeos.push(placed(box(0.045, 1.92, 0.025), dx, 0.96, -CAR_HALF_WIDTH + 0.015));
@@ -733,28 +752,77 @@ export function createMrtScene(): MrtSceneContext {
   addMerged(partitionGeos, partitionGlassMat);
   addMerged(ceilLightGeos, ceilLightMat);
 
-  const routeTex = routeMapTexture();
+  const routeDyn = createDynamicTexture(1536, 192);
   carGroup.add(
     new THREE.Mesh(
       mergeGeometries(routeMapGeos),
       new THREE.MeshStandardMaterial({
-        color: 0xffffff, ...mapEmissive(routeTex),
-        emissive: 0xffffff, emissiveIntensity: 0.3,
+        color: 0xffffff, ...mapEmissive(routeDyn.texture),
+        emissive: 0xffffff, emissiveIntensity: 0.35,
         roughness: 0.4,
       }),
     ),
   );
-  const ledTex = ledTexture('下一站  Next Station');
+  const ledDyn = createDynamicTexture(768, 96);
   carGroup.add(
     new THREE.Mesh(
       mergeGeometries(ledGeos),
       new THREE.MeshStandardMaterial({
-        color: 0x111111, ...mapEmissive(ledTex),
+        color: 0x111111, ...mapEmissive(ledDyn.texture),
         emissive: 0xffffff, emissiveIntensity: 0.9,
         roughness: 0.4,
       }),
     ),
   );
+
+  // ---- Platform outside the back-wall doors (station dwell) ----
+  const platformGroup = new THREE.Group();
+  platformGroup.visible = false;
+  scene.add(platformGroup);
+  const platformFloor = new THREE.Mesh(
+    box(14, 0.12, 2.2),
+    new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.8 }),
+  );
+  platformFloor.position.set(0, -0.06, -2.55);
+  platformGroup.add(platformFloor);
+  const platformEdge = new THREE.Mesh(
+    box(14, 0.025, 0.32),
+    new THREE.MeshStandardMaterial({ color: 0xf5be18, roughness: 0.6 }),
+  );
+  platformEdge.position.set(0, 0.012, -1.72);
+  platformGroup.add(platformEdge);
+  const platformWall = new THREE.Mesh(
+    box(14, 3.4, 0.15),
+    new THREE.MeshStandardMaterial({ color: 0xdfe5ea, roughness: 0.7 }),
+  );
+  platformWall.position.set(0, 1.7, -3.7);
+  platformGroup.add(platformWall);
+  const platformStripe = new THREE.Mesh(
+    box(14, 0.22, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0x0070bd, roughness: 0.5 }),
+  );
+  platformStripe.position.set(0, 2.62, -3.6);
+  platformGroup.add(platformStripe);
+  const signDyn = createDynamicTexture(1024, 300);
+  for (const sx of [-3.9, 3.9]) {
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 0.76),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff, ...mapEmissive(signDyn.texture),
+        emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.4,
+      }),
+    );
+    sign.position.set(sx, 1.85, -3.61);
+    platformGroup.add(sign);
+  }
+  for (const cx of [-6, -1.3, 1.3, 6]) {
+    const column = new THREE.Mesh(
+      box(0.34, 3.4, 0.34),
+      new THREE.MeshStandardMaterial({ color: 0xb9c3cb, roughness: 0.6 }),
+    );
+    column.position.set(cx, 1.7, -3.35);
+    platformGroup.add(column);
+  }
 
   // ---- 15. Tunnel outside the windows (instanced, scrolls in update) ----
   const tunnelGroup = new THREE.Group();
@@ -836,6 +904,25 @@ export function createMrtScene(): MrtSceneContext {
     staticColliders,
     get strapAngle() {
       return strapAngle;
+    },
+    setStation(currentIndex: number, direction: 1 | -1, ledText: string) {
+      const names = BANNAN_STATIONS.map((st) => st.name);
+      routeDyn.update((ctx, w, h) =>
+        drawBannanRouteMap(ctx, w, h, names, currentIndex, direction),
+      );
+      ledDyn.update((ctx, w, h) => drawLedBoard(ctx, w, h, ledText));
+      signDyn.update((ctx, w, h) =>
+        drawPlatformSign(ctx, w, h, names[currentIndex], direction),
+      );
+    },
+    setDoorOpen01(t: number) {
+      const open = Math.min(1, Math.max(0, t));
+      for (const leaf of doorLeaves) {
+        leaf.mesh.position.x = leaf.baseX + leaf.dir * open * 0.62;
+      }
+    },
+    setPlatformVisible(visible: boolean) {
+      platformGroup.visible = visible;
     },
     update(dt: number, speedKmh: number, accelGs: number, shakeIntensity: number) {
       // Scroll tunnel segments opposite to train +X travel

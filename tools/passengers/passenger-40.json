@@ -1,0 +1,44 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-40",
+    "seed": 2440,
+    "gender": 0,
+    "ageYears": 23,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.62,
+    "weight": 0.38,
+    "muscle": 0.3,
+    "skin": "young_asian_female",
+    "eyes": "darkbrown",
+    "hair": "culturalibre_hair_01",
+    "hairColor": "#6b3a1f",
+    "hairTint": "#6b3a1f",
+    "shoes": "sandals",
+    "carry": "straw_tote",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "oversized_tee",
+    "bottom": "resort_shorts",
+    "garmentStyles": {
+      "oversized_tee": {
+        "color": "#ef8fb5"
+      },
+      "resort_shorts": {
+        "pattern": "solid",
+        "color": "#e9c46a"
+      }
+    },
+    "outfit": "none"
+  }
+}

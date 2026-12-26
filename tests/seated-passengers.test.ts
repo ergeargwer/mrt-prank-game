@@ -4,9 +4,9 @@ import { PassengerRig, randomAppearance } from '../src/passengers/PassengerRig';
 import { ARA_PASSENGERS } from '../src/passengers/AraPassenger';
 
 describe('seated passengers', () => {
-  it('layout keeps totals, seats 4 at 12 and 6 at 18/24 (Ara seated pose)', () => {
+  it('layout keeps totals, seats 5 at 16 and 6 at 20/24 (Ara seated pose)', () => {
     const araIndices = new Set(ARA_PASSENGERS.map((p) => p.index));
-    for (const [count, seatedCount] of [[12, 4], [18, 6], [24, 6]] as const) {
+    for (const [count, seatedCount] of [[16, 5], [20, 6], [24, 6]] as const) {
       const layout = generatePassengerLayout(count);
       expect(layout).toHaveLength(count);
       const seated = layout

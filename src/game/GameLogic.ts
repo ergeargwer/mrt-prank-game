@@ -119,7 +119,7 @@ export class GameLogic {
   visualAccelGs = 0;
   cameraShake = 0;
 
-  constructor(engine: PhysicsEngineType = 'rapier', passengerCount: PassengerCountOption = 18) {
+  constructor(engine: PhysicsEngineType = 'rapier', passengerCount: PassengerCountOption = 20) {
     this.engine = engine;
     this.passengerCount = passengerCount;
   }

@@ -1,0 +1,46 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-24",
+    "seed": 2424,
+    "gender": 0,
+    "ageYears": 15,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.7,
+    "weight": 0.32,
+    "muscle": 0.22,
+    "skin": "young_asian_female",
+    "eyes": "darkbrown",
+    "hair": "elvs_double_mh_braid",
+    "hairColor": "#201410",
+    "hairTint": "#201410",
+    "shoes": "sneakers",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "school_shirt",
+    "bottom": "trousers",
+    "garmentStyles": {
+      "school_shirt": {
+        "pattern": "solid",
+        "color": "#e3efe0",
+        "color2": "#2f6b4f"
+      },
+      "trousers": {
+        "pattern": "solid",
+        "color": "#334155"
+      }
+    },
+    "outfit": "none"
+  }
+}

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameLogic, chargeFromHoldSeconds } from './game/GameLogic';
+import { GameLogic } from './game/GameLogic';
 import { PassengerManager } from './passengers/PassengerManager';
 import { createPhysicsWorld, parseEngineFromUrl, type PhysicsWorld } from './physics';
 import { createMrtScene } from './scene/MrtScene';
@@ -10,19 +10,33 @@ import type {
   PhysicsEngineType,
   Vec3,
 } from './types';
-import { HudOverlay, type ChargeHudState } from './ui/HudOverlay';
+import { HudOverlay, leverAction, type LeverNotch, type StationHudState } from './ui/HudOverlay';
+import {
+  planExchange,
+  StationJourney,
+  type ExchangePlan,
+} from './game/Stations';
+import {
+  araPassengerForIndex,
+  PASSENGER_POOL_SIZE,
+  preloadAraModel,
+  WIFE_POOL_ID,
+} from './passengers/AraPassenger';
 
 async function bootstrap() {
   const appEl = document.getElementById('app');
   if (!appEl) throw new Error('Missing #app element');
 
   const initialEngine = parseEngineFromUrl();
-  const initialCount: PassengerCountOption = 18;
+  const initialCount: PassengerCountOption = 20;
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const urlParams = new URLSearchParams(window.location.search);
+  const lowFx = urlParams.has('lowfx');
+  const TIME_SCALE = Math.min(60, Math.max(1, Number(urlParams.get('ts')) || 1));
+  const renderer = new THREE.WebGLRenderer({ antialias: !lowFx, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(lowFx ? 1 : Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !lowFx;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   appEl.appendChild(renderer.domElement);
 
@@ -73,6 +87,181 @@ async function bootstrap() {
   mrtScene.scene.add(passengerManager.rootGroup);
   passengerManager.spawnPassengers(initialCount);
 
+  // ---- 板南線逐站過關 journey ----
+  const journey = new StationJourney();
+  const segParam = Number(new URLSearchParams(window.location.search).get('seg'));
+  const SEGMENT_SECONDS = Number.isFinite(segParam) && segParam >= 4 ? segParam : 26;
+  const PHASE_SECONDS = {
+    arriving: 3.2,
+    doorsOpening: 1.0,
+    doorsClosing: 1.0,
+    departing: 2.6,
+  } as const;
+  let phaseTimer = 0;
+  let dwellTimer = 0;
+  let pendingPlan: ExchangePlan | null = null;
+  let recentAlighted: number[][] = [];
+  const exchangeLog: Array<Record<string, unknown>> = [];
+
+  const planNextExchange = () => {
+    pendingPlan = planExchange({
+      stationIndex: journey.nextStationIndex,
+      onboardIds: passengerManager.getOnboardPoolIds(),
+      poolSize: PASSENGER_POOL_SIZE,
+      recentAlightedIds: recentAlighted.flat(),
+      rideStations: passengerManager.getRideStations(),
+      protectedId: WIFE_POOL_ID,
+    });
+    // Prefetch boarding models during the run (never load all 48).
+    for (const id of pendingPlan.boardIds) {
+      const spec = araPassengerForIndex(id);
+      if (spec) preloadAraModel(spec.modelFile);
+    }
+  };
+
+  const refreshStationSigns = () => {
+    const led =
+      journey.phase === 'running' || journey.phase === 'departing'
+        ? `下一站 ${journey.nextStation.name}`
+        : `本站 ${journey.station.name}`;
+    mrtScene.setStation(journey.stationIndex, journey.direction, led);
+  };
+
+  const resetJourney = () => {
+    journey.reset();
+    phaseTimer = 0;
+    dwellTimer = 0;
+    recentAlighted = [];
+    mrtScene.setDoorOpen01(0);
+    mrtScene.setPlatformVisible(false);
+    planNextExchange();
+    refreshStationSigns();
+  };
+  resetJourney();
+
+  const beginArriving = () => {
+    if (journey.phase !== 'running') return;
+    journey.phase = 'arriving';
+    phaseTimer = 0;
+    journey.arriveNext();
+    mrtScene.setPlatformVisible(true);
+    refreshStationSigns();
+  };
+
+  const stepJourney = (dt: number) => {
+    phaseTimer += dt;
+    switch (journey.phase) {
+      case 'running':
+        if (phaseTimer >= SEGMENT_SECONDS) beginArriving();
+        break;
+      case 'arriving': {
+        const t = Math.min(1, phaseTimer / PHASE_SECONDS.arriving);
+        game.speedKmh *= Math.max(0, 1 - dt * 1.4);
+        if (t >= 1) {
+          game.speedKmh = 0;
+          journey.phase = 'doorsOpening';
+          phaseTimer = 0;
+          refreshStationSigns();
+        }
+        break;
+      }
+      case 'doorsOpening': {
+        const t = Math.min(1, phaseTimer / PHASE_SECONDS.doorsOpening);
+        mrtScene.setDoorOpen01(t);
+        if (t >= 1) {
+          journey.phase = 'dwelling';
+          phaseTimer = 0;
+          dwellTimer = 0;
+          if (pendingPlan) {
+            passengerManager.beginExchange(pendingPlan);
+            recentAlighted.push(pendingPlan.alightIds);
+            if (recentAlighted.length > 3) recentAlighted.shift();
+            exchangeLog.push({
+              level: journey.level,
+              station: journey.station.name,
+              alight: pendingPlan.alightIds.length,
+              board: pendingPlan.boardIds.length,
+              onboardBefore: pendingPlan.onboardBefore,
+              onboardAfter: pendingPlan.onboardAfter,
+              alightIds: pendingPlan.alightIds,
+              boardIds: pendingPlan.boardIds,
+            });
+            hud.showToast(
+              `第 ${journey.level} 關・${journey.station.name}：下車 ${pendingPlan.alightIds.length} 人、上車 ${pendingPlan.boardIds.length} 人`,
+              3.2,
+            );
+            pendingPlan = null;
+          }
+        }
+        break;
+      }
+      case 'dwelling':
+        dwellTimer += dt;
+        if (dwellTimer >= 4 && !passengerManager.isExchanging()) {
+          journey.phase = 'doorsClosing';
+          phaseTimer = 0;
+        }
+        break;
+      case 'doorsClosing': {
+        const t = Math.min(1, phaseTimer / PHASE_SECONDS.doorsClosing);
+        mrtScene.setDoorOpen01(1 - t);
+        if (t >= 1) {
+          journey.phase = 'departing';
+          phaseTimer = 0;
+          mrtScene.setPlatformVisible(false);
+          planNextExchange();
+          refreshStationSigns();
+        }
+        break;
+      }
+      case 'departing': {
+        const t = Math.min(1, phaseTimer / PHASE_SECONDS.departing);
+        game.speedKmh = 45 * t * t;
+        if (t >= 1) {
+          game.speedKmh = 45;
+          journey.phase = 'running';
+          phaseTimer = 0;
+          refreshStationSigns();
+        }
+        break;
+      }
+    }
+  };
+
+  const stationHudState = (): StationHudState => {
+    const phaseLabel =
+      journey.phase === 'running'
+        ? `行駛中・${Math.max(0, Math.ceil(SEGMENT_SECONDS - phaseTimer))} 秒後進站`
+        : journey.phase === 'arriving'
+          ? `${journey.station.name} 進站中`
+          : journey.phase === 'doorsOpening'
+            ? '車門開啟'
+            : journey.phase === 'dwelling'
+              ? `${journey.station.name} 停站上下車`
+              : journey.phase === 'doorsClosing'
+                ? '車門關閉'
+                : '發車中';
+    const progress01 =
+      journey.phase === 'running'
+        ? phaseTimer / SEGMENT_SECONDS
+        : journey.phase === 'dwelling'
+          ? Math.min(1, dwellTimer / 8)
+          : Math.min(
+              1,
+              phaseTimer /
+                (PHASE_SECONDS[journey.phase as keyof typeof PHASE_SECONDS] ?? 1),
+            );
+    return {
+      level: journey.level,
+      stationName: journey.station.name,
+      nextStationName: journey.nextStation.name,
+      phaseLabel,
+      onboard: passengerManager.getOnboardCount(),
+      progress01,
+      actionsEnabled: journey.phase === 'running',
+    };
+  };
+
   let switchingEngine = false;
 
   const projectToScreen = (pos: Vec3): { x: number; y: number } => {
@@ -85,7 +274,7 @@ async function bootstrap() {
   };
 
   const triggerAction = (action: GameActionType, charge: number) => {
-    if (switchingEngine) return;
+    if (switchingEngine || journey.phase !== 'running') return;
     const res = game.triggerAction(action, charge);
     if (!res.accepted) return;
 
@@ -102,62 +291,10 @@ async function bootstrap() {
     game.recordKnockdowns(newlyKnocked, 0, 0);
   };
 
-  // One charge at a time across keyboard + touch. Emergency is immediate and
-  // may interrupt (cancel) an in-progress accel/decel charge.
-  let activeCharge: {
-    action: Exclude<GameActionType, 'emergency'>;
-    sourceId: string;
-    startedAtMs: number;
-  } | null = null;
-
-  const currentChargeState = (nowMs = performance.now()): ChargeHudState | null => {
-    if (!activeCharge) return null;
-    const holdSeconds = Math.max(0, (nowMs - activeCharge.startedAtMs) / 1000);
-    return {
-      action: activeCharge.action,
-      holdSeconds,
-      charge: chargeFromHoldSeconds(holdSeconds),
-    };
-  };
-
-  const cancelCharge = (action?: GameActionType, sourceId?: string) => {
-    if (!activeCharge) return;
-    if (action && activeCharge.action !== action) return;
-    if (sourceId && activeCharge.sourceId !== sourceId) return;
-    activeCharge = null;
-  };
-
-  const handleActionPress = (action: GameActionType, sourceId: string) => {
-    if (switchingEngine || game.isGameOver) return;
-
-    if (action === 'emergency') {
-      cancelCharge();
-      triggerAction(action, 1);
-      return;
-    }
-
-    if (activeCharge || !game.canTrigger(action)) return;
-    activeCharge = { action, sourceId, startedAtMs: performance.now() };
-  };
-
-  const handleActionRelease = (action: GameActionType, sourceId: string) => {
-    if (action === 'emergency' || !activeCharge) return;
-    if (activeCharge.action !== action || activeCharge.sourceId !== sourceId) return;
-
-    const state = currentChargeState();
-    activeCharge = null;
-    if (state && !switchingEngine && !game.isGameOver) {
-      triggerAction(action, state.charge);
-    }
-  };
-
   const hud = new HudOverlay(appEl, {
-    onActionPress: handleActionPress,
-    onActionRelease: handleActionRelease,
-    onActionCancel: (action, sourceId) => cancelCharge(action, sourceId),
     onSwitchEngine: async (nextEngine: PhysicsEngineType) => {
       if (switchingEngine || nextEngine === game.engine) return;
-      cancelCharge();
+      hud.resetLever();
       switchingEngine = true;
       hud.showToast(`正在切換物理引擎至 ${nextEngine.toUpperCase()}...`, 2.0);
 
@@ -174,6 +311,7 @@ async function bootstrap() {
         game.reset();
         passengerManager.setPhysicsWorld(physicsWorld);
         passengerManager.spawnPassengers(game.passengerCount);
+        resetJourney();
 
         const nextUrl = new URL(window.location.href);
         nextUrl.searchParams.set('engine', nextEngine);
@@ -192,51 +330,61 @@ async function bootstrap() {
     },
     onChangePassengerCount: (count: PassengerCountOption) => {
       if (switchingEngine || count === game.passengerCount) return;
-      cancelCharge();
+      hud.resetLever();
       game.passengerCount = count;
       game.reset();
       passengerManager.spawnPassengers(count);
+      resetJourney();
       hud.showToast(`已調整乘客人數為 ${count} 人`, 1.5);
     },
     onRestart: () => {
-      cancelCharge();
+      hud.resetLever();
       game.reset();
       passengerManager.spawnPassengers(game.passengerCount);
+      resetJourney();
     },
+    onSkipToStation: () => beginArriving(),
   });
 
   if (startupWarning) {
     hud.showToast(startupWarning, 4.0);
   }
 
-  // Keyboard: hold A/D or arrows to charge, release to trigger.
-  // Space remains an immediate emergency stop.
-  const keyboardAction = (code: string): GameActionType | null => {
-    if (code === 'Space') return 'emergency';
-    if (code === 'ArrowRight' || code === 'KeyD') return 'accelerate';
-    if (code === 'ArrowLeft' || code === 'KeyA') return 'decelerate';
-    return null;
-  };
-
+  // Keyboard: D/→ push lever toward P4, A/← pull toward EB, Space = EB,
+  // N = back to neutral. The lever notch then pulses impulses (see tick).
   window.addEventListener('keydown', (e) => {
-    const action = keyboardAction(e.code);
-    if (!action) return;
-    e.preventDefault();
     if (e.repeat) return;
-    handleActionPress(action, `key:${e.code}`);
+    if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+      e.preventDefault();
+      hud.stepLever(-1);
+    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+      e.preventDefault();
+      hud.stepLever(1);
+    } else if (e.code === 'Space') {
+      e.preventDefault();
+      hud.setLeverNotch('EB');
+    } else if (e.code === 'KeyN') {
+      hud.setLeverNotch('N');
+    }
   });
 
-  window.addEventListener('keyup', (e) => {
-    const action = keyboardAction(e.code);
-    if (!action) return;
-    e.preventDefault();
-    handleActionRelease(action, `key:${e.code}`);
-  });
-
-  window.addEventListener('blur', () => cancelCharge());
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) cancelCharge();
-  });
+  // Lever pulses: while the lever sits in a P/B notch, fire impulses
+  // gated by the existing per-action cooldowns; EB fires once per entry.
+  let lastLeverNotch: LeverNotch = 'N';
+  const stepLeverPulses = () => {
+    const notch = hud.leverNotch;
+    if (journey.phase !== 'running' || game.isGameOver || switchingEngine) {
+      lastLeverNotch = notch;
+      return;
+    }
+    const action = leverAction(notch);
+    if (action === 'emergency') {
+      if (lastLeverNotch !== 'EB') triggerAction('emergency', 1);
+    } else if (action && game.canTrigger(action)) {
+      triggerAction(action, hud.leverCharge());
+    }
+    lastLeverNotch = notch;
+  };
 
   // Main Loop with smoothed FPS & physics step ms telemetry
   let lastTime = performance.now();
@@ -253,41 +401,49 @@ async function bootstrap() {
     const instFps = 1 / Math.max(rawDt, 0.001);
     fpsSmoothed = fpsSmoothed * 0.9 + instFps * 0.1;
 
-    if (!switchingEngine) {
-      const swayZ = game.visualAccelGs;
-      passengerManager.updatePreStep(dt, swayZ, mrtScene.strapAngle);
+    // ?ts=N time acceleration (headless verification on slow GPUs):
+    // run N fixed substeps per rendered frame.
+    const substeps = TIME_SCALE;
+    for (let sub = 0; sub < substeps; sub++) {
+      if (!switchingEngine) {
+        const swayZ = game.visualAccelGs;
+        passengerManager.updatePreStep(dt, swayZ, mrtScene.strapAngle);
 
-      const stepMs = physicsWorld.step(dt);
-      stepMsSmoothed = stepMsSmoothed * 0.85 + stepMs * 0.15;
+        const stepMs = physicsWorld.step(dt);
+        stepMsSmoothed = stepMsSmoothed * 0.85 + stepMs * 0.15;
 
-      const { scoreEvents, chainKnockdowns } = passengerManager.updatePostStep(dt);
+        const { scoreEvents, chainKnockdowns } = passengerManager.updatePostStep(dt);
 
-      let maxChainSeen = 0;
-      for (const ev of scoreEvents) {
-        game.addScore(ev.points);
-        const screen = projectToScreen(ev.worldPos);
-        const bonus =
-          ev.scoreMultiplier > 1 ? ` 難度x${ev.scoreMultiplier}` : '';
-        const label =
-          ev.chainMultiplier > 1
-            ? `連鎖 x${ev.chainMultiplier}!${bonus} +${ev.points}`
-            : `+${ev.points}${bonus}`;
-        hud.spawnFloatingText(screen.x, screen.y, label, ev.chainMultiplier > 1);
-        if (ev.chainMultiplier > 1) {
-          maxChainSeen = Math.max(maxChainSeen, Math.round(Math.log2(ev.chainMultiplier)));
+        let maxChainSeen = 0;
+        for (const ev of scoreEvents) {
+          game.addScore(ev.points);
+          const screen = projectToScreen(ev.worldPos);
+          const bonus =
+            ev.scoreMultiplier > 1 ? ` 難度x${ev.scoreMultiplier}` : '';
+          const label =
+            ev.chainMultiplier > 1
+              ? `連鎖 x${ev.chainMultiplier}!${bonus} +${ev.points}`
+              : `+${ev.points}${bonus}`;
+          hud.spawnFloatingText(screen.x, screen.y, label, ev.chainMultiplier > 1);
+          if (ev.chainMultiplier > 1) {
+            maxChainSeen = Math.max(maxChainSeen, Math.round(Math.log2(ev.chainMultiplier)));
+          }
         }
+
+        if (chainKnockdowns > 0) {
+          game.recordKnockdowns(0, chainKnockdowns, Math.max(1, maxChainSeen));
+        }
+
+        const activeDowned =
+          passengerManager.getActiveRagdollCount() + passengerManager.getQueuedCount();
+        game.stepTimers(dt, activeDowned);
+        if (!game.isGameOver) stepJourney(dt);
+        stepLeverPulses();
       }
 
-      if (chainKnockdowns > 0) {
-        game.recordKnockdowns(0, chainKnockdowns, Math.max(1, maxChainSeen));
-      }
-
-      const activeDowned =
-        passengerManager.getActiveRagdollCount() + passengerManager.getQueuedCount();
-      game.stepTimers(dt, activeDowned);
     }
 
-    mrtScene.update(dt, game.speedKmh, game.visualAccelGs, game.cameraShake);
+    mrtScene.update(dt * TIME_SCALE, game.speedKmh, game.visualAccelGs, game.cameraShake);
     renderer.render(mrtScene.scene, mrtScene.camera);
 
     const snapshot = game.getSnapshot(
@@ -296,8 +452,27 @@ async function bootstrap() {
       passengerManager.getActiveRagdollCount(),
       passengerManager.getQueuedCount(),
     );
-    if (switchingEngine || game.isGameOver) cancelCharge();
-    hud.update(snapshot, game.cooldowns, game.cooldownTotals, dt, currentChargeState(now));
+    hud.update(
+      snapshot,
+      game.cooldowns,
+      game.cooldownTotals,
+      dt * TIME_SCALE,
+      stationHudState(),
+    );
+  };
+
+  // Headless verification hook (station flow / exchange log / draw calls).
+  (window as unknown as { __mrt: unknown }).__mrt = {
+    journey,
+    game,
+    passengerManager,
+    exchangeLog,
+    skipToStation: beginArriving,
+    hud,
+    phaseTimer: () => phaseTimer,
+    segSeconds: SEGMENT_SECONDS,
+    drawCalls: () => renderer.info.render.calls,
+    triangles: () => renderer.info.render.triangles,
   };
 
   requestAnimationFrame(tick);

@@ -1,0 +1,46 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-46",
+    "seed": 2446,
+    "gender": 0,
+    "ageYears": 17,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.68,
+    "weight": 0.34,
+    "muscle": 0.24,
+    "skin": "young_asian_female",
+    "eyes": "blackbrown",
+    "hair": "elvs_reverse_french_braid_bun",
+    "hairColor": "#26160d",
+    "hairTint": "#26160d",
+    "shoes": "sneakers",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "school_shirt",
+    "bottom": "trousers",
+    "garmentStyles": {
+      "school_shirt": {
+        "pattern": "solid",
+        "color": "#fde2e4",
+        "color2": "#9d4edd"
+      },
+      "trousers": {
+        "pattern": "solid",
+        "color": "#403d39"
+      }
+    },
+    "outfit": "none"
+  }
+}

@@ -12,7 +12,7 @@ import {
 } from '../src/passengers/GripPoints';
 import type { RagdollPartKey, Transform } from '../src/types';
 
-function gripsFor(count: 12 | 18 | 24) {
+function gripsFor(count: 16 | 20 | 24) {
   const layout = generatePassengerLayout(count);
   const grips = assignGrips(
     layout,
@@ -23,7 +23,7 @@ function gripsFor(count: 12 | 18 | 24) {
 
 describe('grip assignment', () => {
   it('standing passengers grip a unique strap/pole, seated never grip', () => {
-    for (const count of [12, 18, 24] as const) {
+    for (const count of [16, 20, 24] as const) {
       const { layout, grips } = gripsFor(count);
       const usedIds = new Set<string>();
       let gripCount = 0;
@@ -56,7 +56,7 @@ describe('grip assignment', () => {
   });
 
   it('palm touches the handhold (<5cm) standing and swaying, all modes', () => {
-    for (const count of [12, 18, 24] as const) {
+    for (const count of [16, 20, 24] as const) {
       const { layout, grips } = gripsFor(count);
       layout.forEach((slot, idx) => {
         const grip = grips[idx];

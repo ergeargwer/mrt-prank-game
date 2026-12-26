@@ -1,0 +1,44 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-43",
+    "seed": 2443,
+    "gender": 0,
+    "ageYears": 34,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.59,
+    "weight": 0.48,
+    "muscle": 0.32,
+    "skin": "young_asian_female",
+    "eyes": "brownlight",
+    "hair": "ponytail01",
+    "hairColor": "#40260f",
+    "hairTint": "#40260f",
+    "shoes": "sneakers",
+    "carry": "straw_tote",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "oversized_tee",
+    "bottom": "cargo_pants",
+    "garmentStyles": {
+      "oversized_tee": {
+        "color": "#f4f1de"
+      },
+      "cargo_pants": {
+        "pattern": "solid",
+        "color": "#81b29a"
+      }
+    },
+    "outfit": "none"
+  }
+}

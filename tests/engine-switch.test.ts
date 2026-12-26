@@ -21,7 +21,7 @@ describe('engine switch with full carriage colliders', () => {
 
     let world = await buildWorld('rapier');
     const pm = new PassengerManager(world);
-    pm.spawnPassengers(18);
+    pm.spawnPassengers(20);
 
     const stepFrames = (frames: number) => {
       for (let i = 0; i < frames; i++) {
@@ -39,7 +39,7 @@ describe('engine switch with full carriage colliders', () => {
       world.dispose();
       world = nextWorld;
       pm.setPhysicsWorld(world);
-      pm.spawnPassengers(18);
+      pm.spawnPassengers(20);
       stepFrames(30);
       expect(world.engineType).toBe(next);
     }

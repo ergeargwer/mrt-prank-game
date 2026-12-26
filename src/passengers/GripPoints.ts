@@ -146,6 +146,9 @@ function candidatesFor(slot: GripSlotInput, isAra: boolean): GripCandidate[] {
 export function assignGrips(
   slots: GripSlotInput[],
   isAra: boolean[],
+  /** Handholds already held by passengers not in `slots` (boarders
+   *  joining a car where others keep their grip). */
+  reserved: GripAssignment[] = [],
 ): Array<GripAssignment | null> {
   const result: Array<GripAssignment | null> = slots.map(() => null);
   const pending = new Map<number, GripCandidate[]>();
@@ -154,6 +157,11 @@ export function assignGrips(
     if (cands.length > 0) pending.set(idx, cands);
   });
   const taken = new Map<string, number>();
+  for (const grip of reserved) {
+    // Assignment ids are "<capacityKey>:<usedIndex>".
+    const key = grip.id.slice(0, grip.id.lastIndexOf(':'));
+    taken.set(key, (taken.get(key) ?? 0) + 1);
+  }
 
   while (pending.size > 0) {
     let bestIdx = -1;

@@ -25,14 +25,14 @@ describe('ara passengers', () => {
     expect(ARA_BONE_MAP.head).toBe('Head');
   });
 
-  it('full roster: all 24 spawns are Ara passengers, unique models', () => {
-    expect(ARA_PASSENGERS).toHaveLength(24);
-    expect(new Set(ARA_PASSENGERS.map((p) => p.index)).size).toBe(24);
-    expect(new Set(ARA_PASSENGERS.map((p) => p.modelFile)).size).toBe(24);
-    for (let idx = 0; idx < 24; idx++) {
+  it('passenger pool: 48 Ara passengers, unique models', () => {
+    expect(ARA_PASSENGERS).toHaveLength(48);
+    expect(new Set(ARA_PASSENGERS.map((p) => p.index)).size).toBe(48);
+    expect(new Set(ARA_PASSENGERS.map((p) => p.modelFile)).size).toBe(48);
+    for (let idx = 0; idx < 48; idx++) {
       expect(araPassengerForIndex(idx)?.index).toBe(idx);
     }
-    for (const count of [12, 18, 24] as const) {
+    for (const count of [16, 20, 24] as const) {
       expect(generatePassengerLayout(count)).toHaveLength(count);
     }
   });
@@ -48,7 +48,7 @@ describe('ara passengers', () => {
         Math.PI * 0.5,
         'idle',
         appearance,
-        spec.index,
+        spec.index < 24 ? spec.index : null,
         spec,
       );
       expect(rig.araPassenger).toBe(spec);

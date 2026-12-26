@@ -1,0 +1,49 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-31",
+    "seed": 2431,
+    "gender": 1,
+    "ageYears": 36,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.59,
+    "weight": 0.55,
+    "muscle": 0.45,
+    "skin": "middleage_asian_male",
+    "eyes": "brownlight",
+    "hair": "waves",
+    "hairColor": "#2b1a10",
+    "hairTint": "#2b1a10",
+    "shoes": "sneakers",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "tropical_short_shirt",
+    "bottom": "cargo_shorts",
+    "accessories": [
+      "sunglasses"
+    ],
+    "garmentStyles": {
+      "tropical_short_shirt": {
+        "pattern": "resort_geo",
+        "color": "#f4a261",
+        "color2": "#264653"
+      },
+      "cargo_shorts": {
+        "pattern": "solid",
+        "color": "#386641"
+      }
+    },
+    "outfit": "none"
+  }
+}
