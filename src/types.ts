@@ -83,7 +83,6 @@ export interface ChainContactEvent {
 
 export interface GameStats {
   score: number;
-  rage: number; // 0..100
   speedKmh: number;
   fps: number;
   physicsStepMs: number;
@@ -93,5 +92,4 @@ export interface GameStats {
   activeRagdolls: number;
   queuedRagdolls: number;
   maxChain: number;
-  isGameOver: boolean;
 }

@@ -337,12 +337,6 @@ async function bootstrap() {
       resetJourney();
       hud.showToast(`已調整乘客人數為 ${count} 人`, 1.5);
     },
-    onRestart: () => {
-      hud.resetLever();
-      game.reset();
-      passengerManager.spawnPassengers(game.passengerCount);
-      resetJourney();
-    },
     onSkipToStation: () => beginArriving(),
   });
 
@@ -373,7 +367,7 @@ async function bootstrap() {
   let lastLeverNotch: LeverNotch = 'N';
   const stepLeverPulses = () => {
     const notch = hud.leverNotch;
-    if (journey.phase !== 'running' || game.isGameOver || switchingEngine) {
+    if (journey.phase !== 'running' || switchingEngine) {
       lastLeverNotch = notch;
       return;
     }
@@ -436,8 +430,9 @@ async function bootstrap() {
 
         const activeDowned =
           passengerManager.getActiveRagdollCount() + passengerManager.getQueuedCount();
-        game.stepTimers(dt, activeDowned);
-        if (!game.isGameOver) stepJourney(dt);
+        void activeDowned;
+        game.stepTimers(dt);
+        stepJourney(dt);
         stepLeverPulses();
       }
 

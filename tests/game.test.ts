@@ -8,7 +8,6 @@ import {
   actionSpeedDeltaKmh,
   chargeFromHoldSeconds,
   cooldownForAction,
-  rageCostForAction,
 } from '../src/game/GameLogic';
 import { generatePassengerLayout, MAX_DYNAMIC_RAGDOLLS } from '../src/passengers/PassengerManager';
 import { PassengerRig, randomAppearance } from '../src/passengers/PassengerRig';
@@ -62,14 +61,10 @@ describe('GameLogic', () => {
     expect(tap.forceRatio).toBeLessThan(long.forceRatio);
     expect(tap.impulsePerKg).toBeLessThan(long.impulsePerKg);
     expect(tap.cooldownSeconds).toBeLessThan(long.cooldownSeconds);
-    expect(tap.rageCost).toBeLessThan(long.rageCost);
     expect(actionSpeedDeltaKmh('decelerate', tapCharge)).toBeLessThan(
       actionSpeedDeltaKmh('decelerate', longCharge),
     );
     expect(cooldownForAction('accelerate', longCharge)).toBe(ACTION_COOLDOWNS.accelerate);
-    expect(rageCostForAction('decelerate', longCharge)).toBeGreaterThan(
-      rageCostForAction('decelerate', tapCharge),
-    );
   });
 
   it('enforces scaled cooldowns and keeps emergency immediate and strongest', () => {
@@ -92,38 +87,32 @@ describe('GameLogic', () => {
     expect(game.cooldowns.emergency).toBe(ACTION_COOLDOWNS.emergency);
   });
 
-  it('does not charge rage when braking a stopped train', () => {
+  it('hints instead of throwing when braking a stopped train', () => {
     const game = new GameLogic('rapier', 20);
     game.speedKmh = 0;
     const result = game.triggerAction('decelerate', 1);
     expect(result.accepted).toBe(true);
     expect(result.hint).toContain('列車已停止');
-    expect(result.rageCost).toBe(0);
-    expect(game.rage).toBe(0);
     expect(game.cooldowns.decelerate).toBeLessThan(ACTION_COOLDOWNS.decelerate);
   });
 
-  it('accumulates rage, decays slowly, and triggers game over at 100%', () => {
+  it('never ends the game: knockdowns only count, play continues', () => {
     const game = new GameLogic('rapier', 20);
     game.recordKnockdowns(4, 2, 1);
-    expect(game.rage).toBeGreaterThan(0);
     expect(game.totalKnockdowns).toBe(6);
     expect(game.maxChain).toBe(1);
-
-    // Decay when nobody is down
-    const beforeDecay = game.rage;
-    game.stepTimers(1.0, 0);
-    expect(game.rage).toBeLessThan(beforeDecay);
-
-    // Overload rage
-    game.stepTimers(20, 12);
-    expect(game.rage).toBe(100);
-    expect(game.isGameOver).toBe(true);
-
+    game.stepTimers(20);
+    game.addScore(500);
+    expect(game.score).toBe(500);
+    // Repeated harsh actions stay accepted once cooldowns clear.
+    for (let i = 0; i < 30; i++) {
+      game.speedKmh = 80;
+      expect(game.triggerAction('emergency', 1).accepted).toBe(true);
+      game.stepTimers(3.1);
+    }
     game.reset();
-    expect(game.isGameOver).toBe(false);
-    expect(game.rage).toBe(0);
     expect(game.score).toBe(0);
+    expect(game.totalKnockdowns).toBe(0);
   });
 });
 

@@ -37,7 +37,6 @@ export interface ActionTriggerResult {
   /** Signed train-speed change in km/h after speed limits are applied. */
   speedDeltaKmh: number;
   cooldownSeconds: number;
-  rageCost: number;
   hint?: string;
 }
 
@@ -80,24 +79,11 @@ export function cooldownForAction(action: GameActionType, charge: number): numbe
   return 0.45 + 1.25 * Math.pow(normalized, 1.35);
 }
 
-/**
- * Deliberate harsh driving raises rage even before knockdowns are counted.
- * The quadratic curve keeps taps cheap and makes full charges/emergency
- * braking a real resource decision.
- */
-export function rageCostForAction(action: GameActionType, charge: number): number {
-  if (action === 'emergency') return 7.5;
-  const normalized = normalizeActionCharge(action, charge);
-  return 0.6 + 5.4 * normalized * normalized;
-}
-
 export class GameLogic {
   score = 0;
-  rage = 0;
   speedKmh = INITIAL_SPEED_KMH;
   totalKnockdowns = 0;
   maxChain = 0;
-  isGameOver = false;
 
   engine: PhysicsEngineType;
   passengerCount: PassengerCountOption;
@@ -126,11 +112,9 @@ export class GameLogic {
 
   reset(): void {
     this.score = 0;
-    this.rage = 0;
     this.speedKmh = INITIAL_SPEED_KMH;
     this.totalKnockdowns = 0;
     this.maxChain = 0;
-    this.isGameOver = false;
     this.cooldowns.accelerate = 0;
     this.cooldowns.decelerate = 0;
     this.cooldowns.emergency = 0;
@@ -142,7 +126,7 @@ export class GameLogic {
   }
 
   canTrigger(action: GameActionType): boolean {
-    return !this.isGameOver && this.cooldowns[action] <= 0.001;
+    return this.cooldowns[action] <= 0.001;
   }
 
   private rejectedResult(action: GameActionType, charge: number): ActionTriggerResult {
@@ -156,7 +140,6 @@ export class GameLogic {
       charge: normalizeActionCharge(action, charge),
       speedDeltaKmh: 0,
       cooldownSeconds: this.cooldowns[action],
-      rageCost: 0,
     };
   }
 
@@ -165,13 +148,6 @@ export class GameLogic {
     this.cooldowns[action] = cooldown;
     this.cooldownTotals[action] = cooldown;
     return cooldown;
-  }
-
-  private applyRageCost(action: GameActionType, charge: number): number {
-    const rageCost = rageCostForAction(action, charge);
-    this.rage = Math.min(100, this.rage + rageCost);
-    if (this.rage >= 100) this.isGameOver = true;
-    return rageCost;
   }
 
   triggerAction(
@@ -183,7 +159,6 @@ export class GameLogic {
 
     if (action === 'accelerate') {
       const cooldownSeconds = this.beginCooldown(action, normalizedCharge);
-      const rageCost = this.applyRageCost(action, normalizedCharge);
       const prevSpeed = this.speedKmh;
       const requestedDelta = actionSpeedDeltaKmh(action, normalizedCharge);
       const targetSpeed = Math.min(MAX_SPEED_KMH, prevSpeed + requestedDelta);
@@ -211,7 +186,6 @@ export class GameLogic {
         charge: normalizedCharge,
         speedDeltaKmh: actualDelta,
         cooldownSeconds,
-        rageCost,
       };
     }
 
@@ -219,7 +193,7 @@ export class GameLogic {
       const prevSpeed = this.speedKmh;
       if (prevSpeed < 3) {
         // A stopped train cannot throw anyone forward. Use only a short
-        // anti-spam lockout and do not charge rage for the mistaken input.
+        // anti-spam lockout for the mistaken input.
         this.cooldowns[action] = 0.35;
         this.cooldownTotals[action] = 0.35;
         this.cameraShake = Math.max(this.cameraShake, 0.08);
@@ -233,13 +207,11 @@ export class GameLogic {
           charge: normalizedCharge,
           speedDeltaKmh: 0,
           cooldownSeconds: 0.35,
-          rageCost: 0,
-          hint: '列車已停止，請先按住「加速」蓄力！',
+              hint: '列車已停止，請先按住「加速」蓄力！',
         };
       }
 
       const cooldownSeconds = this.beginCooldown(action, normalizedCharge);
-      const rageCost = this.applyRageCost(action, normalizedCharge);
       const requestedDrop = actionSpeedDeltaKmh(action, normalizedCharge);
       const nextSpeed = Math.max(0, prevSpeed - requestedDrop);
       const actualDrop = prevSpeed - nextSpeed;
@@ -263,7 +235,6 @@ export class GameLogic {
         charge: normalizedCharge,
         speedDeltaKmh: -actualDrop,
         cooldownSeconds,
-        rageCost,
       };
     }
 
@@ -284,13 +255,11 @@ export class GameLogic {
         charge: 1,
         speedDeltaKmh: 0,
         cooldownSeconds: 0.35,
-        rageCost: 0,
-        hint: '列車已停止，請先按住「加速」蓄力再緊急煞車！',
+          hint: '列車已停止，請先按住「加速」蓄力再緊急煞車！',
       };
     }
 
     const cooldownSeconds = this.beginCooldown(action, 1);
-    const rageCost = this.applyRageCost(action, 1);
     const nextSpeed = Math.max(0, prevSpeed - actionSpeedDeltaKmh(action, 1));
     const actualDrop = prevSpeed - nextSpeed;
     this.speedKmh = nextSpeed;
@@ -313,48 +282,26 @@ export class GameLogic {
       charge: 1,
       speedDeltaKmh: -actualDrop,
       cooldownSeconds,
-      rageCost,
     };
   }
 
   recordKnockdowns(directCount: number, chainCount: number, maxChainSeen: number): void {
-    if (this.isGameOver) return;
     this.totalKnockdowns += directCount + chainCount;
-    if (maxChainSeen > this.maxChain) {
-      this.maxChain = maxChainSeen;
-    }
-    const burstRage = directCount * 1.6 + chainCount * 1.2;
-    this.rage = Math.min(100, this.rage + burstRage);
-    if (this.rage >= 100) {
-      this.isGameOver = true;
-    }
+    if (maxChainSeen > this.maxChain) this.maxChain = maxChainSeen;
   }
 
   addScore(points: number): void {
-    if (this.isGameOver) return;
     this.score += Math.max(0, Math.round(points));
   }
 
-  stepTimers(dt: number, activeDownedCount: number): void {
+  stepTimers(dt: number): void {
     for (const key of Object.keys(this.cooldowns) as GameActionType[]) {
       if (this.cooldowns[key] > 0) {
         this.cooldowns[key] = Math.max(0, this.cooldowns[key] - dt);
       }
     }
-
     this.visualAccelGs *= Math.exp(-3.8 * dt);
     this.cameraShake = Math.max(0, this.cameraShake - dt * 2.4);
-
-    if (this.isGameOver) return;
-
-    // Rage builds faster with more passengers currently down, decays slowly over time
-    const rageGain = activeDownedCount * 1.55 * dt;
-    const rageDecay = 2.4 * dt;
-    this.rage = Math.min(100, Math.max(0, this.rage + rageGain - rageDecay));
-
-    if (this.rage >= 100) {
-      this.isGameOver = true;
-    }
   }
 
   getSnapshot(
@@ -365,7 +312,6 @@ export class GameLogic {
   ): GameStats {
     return {
       score: this.score,
-      rage: this.rage,
       speedKmh: this.speedKmh,
       fps,
       physicsStepMs,
@@ -375,7 +321,6 @@ export class GameLogic {
       activeRagdolls,
       queuedRagdolls,
       maxChain: this.maxChain,
-      isGameOver: this.isGameOver,
     };
   }
 }

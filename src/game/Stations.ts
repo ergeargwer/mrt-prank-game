@@ -2,7 +2,7 @@
  * 板南線 (Taipei MRT Bannan / Blue line) station journey: one station
  * passed = one level cleared. The train starts at 板橋 heading east
  * (toward 台北南港展覽館), reverses direction at each terminus, and
- * keeps counting levels. Score / rage accumulate across stations.
+ * keeps counting levels. Score accumulates across stations.
  */
 
 export interface StationInfo {
