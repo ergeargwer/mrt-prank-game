@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARRIVAL_JINGLE,
+  CABIN_AMBIENT_CREDIT,
+  CABIN_AMBIENT_FILE,
+  cabinAmbientGain,
   SoundEngine,
   parseSoundSettings,
   pickZhVoice,
@@ -37,6 +40,16 @@ describe('procedural MRT sound', () => {
     expect(rumbleGainForSpeed(45)).toBeGreaterThan(0);
     expect(rumbleGainForSpeed(95)).toBeGreaterThan(rumbleGainForSpeed(45));
     expect(rumbleGainForSpeed(500)).toBeLessThanOrEqual(0.16);
+  });
+
+  it('cabin recording (Pixabay) gain: dwell audible, running fuller, ducked under cues', () => {
+    expect(CABIN_AMBIENT_FILE).toContain('mrt-cabin-ambient');
+    expect(CABIN_AMBIENT_CREDIT).toContain('PeterLin07');
+    expect(cabinAmbientGain(0)).toBeGreaterThan(0);
+    expect(cabinAmbientGain(80)).toBeGreaterThan(cabinAmbientGain(0));
+    expect(cabinAmbientGain(80, true)).toBeLessThan(cabinAmbientGain(80) * 0.5);
+    expect(cabinAmbientGain(500)).toBeLessThanOrEqual(0.14);
+    expect(new SoundEngine().state().cabinAmbient).toBe('idle');
   });
 
   it('parses persisted settings defensively', () => {

@@ -1,9 +1,11 @@
 /**
  * Procedural MRT sound effects (2026-12-26 user request).
  *
- * Everything is synthesized with the Web Audio API — no audio files, so
- * no copyrighted Taipei MRT chimes/recordings are reproduced. The
- * arrival jingle is an original pentatonic phrase in a similar style.
+ * Effects are synthesized with the Web Audio API; the arrival jingle
+ * is an original pentatonic phrase. Cabin ambience uses a real Taipei
+ * MRT recording by PeterLin07 via Pixabay (Pixabay Content License):
+ * https://pixabay.com/zh/sound-effects/city-taiwan-taipei-inthemassrapidtransit-inside-broadcast-mrt-h1e-st-401938/
+ * The file is loaded lazily and fails silently if absent.
  *
  * Sounds:
  *  - door open: two-tone chime + pneumatic hiss
@@ -25,6 +27,10 @@ export interface SoundSettings {
 }
 
 export const SOUND_STORAGE_KEY = 'mrt-sound-v1';
+/** Real cabin recording (PeterLin07 via Pixabay), under public/audio/. */
+export const CABIN_AMBIENT_FILE = 'audio/mrt-cabin-ambient.mp3';
+export const CABIN_AMBIENT_CREDIT =
+  '車廂廣播環境音：PeterLin07 via Pixabay';
 export const DEFAULT_SOUND_SETTINGS: SoundSettings = { muted: false, volume: 0.8 };
 
 const clamp01 = (v: number): number =>
@@ -134,6 +140,17 @@ export function rumbleGainForSpeed(speedKmh: number): number {
   return Math.min(0.16, 0.02 + (speedKmh / 95) * 0.14);
 }
 
+/**
+ * Cabin recording gain: audible at dwell (announcements/doors in the
+ * recording), fuller while running, ducked under jingle/door cues.
+ */
+export function cabinAmbientGain(speedKmh: number, ducked = false): number {
+  const base = !Number.isFinite(speedKmh) || speedKmh <= 1
+    ? 0.05
+    : Math.min(0.14, 0.06 + (speedKmh / 95) * 0.08);
+  return ducked ? base * 0.35 : base;
+}
+
 type AudioContextCtor = typeof AudioContext;
 
 export class SoundEngine {
@@ -159,6 +176,10 @@ export class SoundEngine {
   private rumbleFilter: BiquadFilterNode | null = null;
   private motorOsc: OscillatorNode | null = null;
   private motorGain: GainNode | null = null;
+  private cabinGain: GainNode | null = null;
+  private cabinState: 'idle' | 'loading' | 'playing' | 'missing' = 'idle';
+  private cabinDuckUntil = 0;
+  private lastSpeedKmh = 0;
 
   constructor() {
     this.settings = this.loadSettings();
@@ -188,6 +209,7 @@ export class SoundEngine {
     unlocked: boolean; ctxState: string; muted: boolean; volume: number;
     speechPrimed: boolean; voicesReady: boolean; zhVoice: string | null;
     lastSpeechError: string | null; fallbackVoiceCount: number;
+    cabinAmbient: string;
   } {
     let zhVoice: string | null = null;
     try {
@@ -206,6 +228,7 @@ export class SoundEngine {
       zhVoice,
       lastSpeechError: this.lastSpeechError,
       fallbackVoiceCount: this.fallbackVoiceCount,
+      cabinAmbient: this.cabinState,
     };
   }
 
@@ -269,6 +292,7 @@ export class SoundEngine {
       this.master.gain.value = this.settings.muted ? 0 : this.settings.volume;
       this.master.connect(comp);
       this.startAmbientLoop();
+      void this.loadCabinAmbient();
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
@@ -354,6 +378,7 @@ export class SoundEngine {
   // ---- Doors -------------------------------------------------------
 
   doorOpen(): void {
+    this.duckCabin(1.6);
     if (!this.ready) return;
     // Two-tone chime + pneumatic hiss as doors slide.
     this.tone({ freq: 880, dur: 0.16, gain: 0.12 });
@@ -362,6 +387,7 @@ export class SoundEngine {
   }
 
   doorCloseWarning(): void {
+    this.duckCabin(1.8);
     if (!this.ready) return;
     // Warning double-beep, twice (MRT door-closing style), then hiss+thud.
     for (const at of [0, 0.22, 0.55, 0.77]) {
@@ -375,6 +401,7 @@ export class SoundEngine {
 
   /** Arriving: original jingle only (no spoken station announcement). */
   arriving(_stationName?: string): void {
+    this.duckCabin(2.2);
     if (this.ready) {
       for (const [freq, at, dur] of ARRIVAL_JINGLE) {
         this.tone({ freq, at, dur, gain: 0.11, type: 'triangle' });
@@ -664,6 +691,37 @@ export class SoundEngine {
     });
   }
 
+  /** Duck the cabin recording under jingle / door cues. */
+  private duckCabin(seconds: number): void {
+    if (!this.ctx || !this.cabinGain) return;
+    this.cabinDuckUntil = this.ctx.currentTime + seconds;
+    this.cabinGain.gain.setTargetAtTime(
+      cabinAmbientGain(this.lastSpeedKmh, true), this.ctx.currentTime, 0.08);
+  }
+
+  /** Fetch + decode the cabin recording; silent no-op if absent. */
+  private async loadCabinAmbient(): Promise<void> {
+    if (!this.ctx || !this.master || this.cabinState !== 'idle') return;
+    this.cabinState = 'loading';
+    try {
+      const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+      const res = await fetch(`${base}${CABIN_AMBIENT_FILE}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = await this.ctx.decodeAudioData(await res.arrayBuffer());
+      if (!this.ctx || !this.master) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      this.cabinGain = this.ctx.createGain();
+      this.cabinGain.gain.value = cabinAmbientGain(this.lastSpeedKmh);
+      src.connect(this.cabinGain).connect(this.master);
+      src.start();
+      this.cabinState = 'playing';
+    } catch {
+      this.cabinState = 'missing';
+    }
+  }
+
   private startAmbientLoop(): void {
     if (!this.ctx || !this.master) return;
     const buf = this.noise();
@@ -691,6 +749,12 @@ export class SoundEngine {
 
   /** Per-frame ambient update following train speed. */
   updateAmbient(speedKmh: number): void {
+    this.lastSpeedKmh = speedKmh;
+    if (this.ctx && this.cabinGain) {
+      const ducked = this.ctx.currentTime < this.cabinDuckUntil;
+      this.cabinGain.gain.setTargetAtTime(
+        cabinAmbientGain(speedKmh, ducked), this.ctx.currentTime, 0.3);
+    }
     if (!this.ctx || !this.rumbleGain || !this.rumbleFilter || !this.motorOsc || !this.motorGain) {
       return;
     }

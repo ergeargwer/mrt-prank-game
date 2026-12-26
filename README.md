@@ -56,3 +56,9 @@ npm run build    # TypeScript 檢查與 Vite 打包（base: './' 可直接部署
 - [x] 擴充車廂關卡節奏（板南線逐站停靠、上下車換人）
 - [ ] 增加更多戲弄道具與特殊乘客類型（如提重物、戴耳機、站門邊滑倒）
 - [ ] 補充 E2E 瀏覽器效能自動化壓測腳本
+
+
+## 音效來源
+
+- 車廂廣播環境音：PeterLin07 via Pixabay（Pixabay Content License）— https://pixabay.com/zh/sound-effects/city-taiwan-taipei-inthemassrapidtransit-inside-broadcast-mrt-h1e-st-401938/
+- 其餘音效（進站音樂、開關門、尖叫、碰撞語音等）為 Web Audio 程序合成 / TTS。
