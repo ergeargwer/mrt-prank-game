@@ -8,7 +8,7 @@ import type {
   Vec3,
 } from '../types';
 import { GNM_PASSENGER_COUNT, gnmMassKg, PassengerRig, randomAppearance } from './PassengerRig';
-import { WIFE_MASS_KG, WIFE_PASSENGER_INDEX } from './WifePassenger';
+import { araPassengerForIndex } from './AraPassenger';
 
 export const MAX_DYNAMIC_RAGDOLLS = 16;
 const RECOVERY_REST_SECONDS = 1.5;
@@ -146,18 +146,18 @@ export class PassengerManager {
         appearance.widthScale = 1;
         appearance.massKg = gnmMassKg(gnmIndex);
       }
-      // One slot is the wife (Ara GLB model, Idle pose); she replaces a
-      // GNM passenger, total count and physics are unchanged.
-      const isWife = idx === WIFE_PASSENGER_INDEX;
-      const pose: PoseType = isWife ? 'idle' : slot.pose;
-      if (isWife) appearance.massKg = WIFE_MASS_KG;
+      // Ara GLB passengers (Idle pose) replace GNM passengers one-for-one;
+      // total count and physics are unchanged.
+      const araPassenger = araPassengerForIndex(idx);
+      const pose: PoseType = araPassenger ? 'idle' : slot.pose;
+      if (araPassenger) appearance.massKg = araPassenger.massKg;
       const rig = new PassengerRig(
         { x: slot.x, y: 0, z: slot.z },
         slot.yaw,
         pose,
         appearance,
         gnmIndex,
-        isWife,
+        araPassenger,
       );
       this.rootGroup.add(rig.visualGroup);
 

@@ -9,7 +9,7 @@ import type {
   Vec3,
 } from '../types';
 import { GNM_PEOPLE, type GnmPartData } from './gnmData';
-import { WifeVisual } from './WifePassenger';
+import { AraVisual, type AraPassengerSpec } from './AraPassenger';
 
 /** Number of GNM-generated passengers available (first N spawns use them). */
 export const GNM_PASSENGER_COUNT = GNM_PEOPLE.length;
@@ -126,7 +126,7 @@ export class PassengerRig {
   private readonly materials: THREE.Material[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly animSeed = Math.random() * Math.PI * 2;
-  private readonly wifeVisual: WifeVisual | null;
+  private readonly araVisual: AraVisual | null;
   private lastStandingTransforms: Record<RagdollPartKey, Transform> | null = null;
   private lastAnimTimeSec = 0;
   private lastSwayZ = 0;
@@ -141,9 +141,9 @@ export class PassengerRig {
     /** When set, visual meshes come from this GNM-generated person instead
      *  of capsules. Physics specs, bones and poses are unchanged. */
     readonly gnmIndex: number | null = null,
-    /** Wife passenger: skinned GLB replaces the GNM meshes once loaded
+    /** Ara passenger spec: skinned GLB replaces the GNM meshes once loaded
      *  (GNM parts remain as fallback). Physics specs are unchanged. */
-    readonly isWife: boolean = false,
+    readonly araPassenger: AraPassengerSpec | null = null,
   ) {
     const h = appearance.heightScale;
     const w = appearance.widthScale;
@@ -424,13 +424,13 @@ export class PassengerRig {
       };
     }
 
-    this.wifeVisual = isWife
-      ? new WifeVisual(homePos, homeYaw, () => {
+    this.araVisual = araPassenger
+      ? new AraVisual(araPassenger.modelFile, homePos, homeYaw, () => {
           // Model loaded: hide the GNM fallback parts.
           for (const g of Object.values(this.partMeshes)) g.visible = false;
         })
       : null;
-    if (this.wifeVisual) this.visualGroup.add(this.wifeVisual.group);
+    if (this.araVisual) this.visualGroup.add(this.araVisual.group);
 
     // Pose initially and snapshot transforms for physics creation
     this.applyStandingAnimation(0, 0);
@@ -655,9 +655,9 @@ export class PassengerRig {
   ): void {
     if (mode === 'standing') {
       this.lastStandingTransforms = transforms;
-      this.wifeVisual?.updateStanding(this.lastAnimTimeSec, this.lastSwayZ);
+      this.araVisual?.updateStanding(this.lastAnimTimeSec, this.lastSwayZ);
     } else {
-      this.wifeVisual?.updateRagdoll(
+      this.araVisual?.updateRagdoll(
         transforms,
         this.lastStandingTransforms ?? transforms,
       );
@@ -671,7 +671,7 @@ export class PassengerRig {
   }
 
   lerpVisualsToward(targets: Record<RagdollPartKey, Transform>, alpha: number): void {
-    this.wifeVisual?.updateRecovering(this.lastAnimTimeSec, this.lastSwayZ, alpha);
+    this.araVisual?.updateRecovering(this.lastAnimTimeSec, this.lastSwayZ, alpha);
     const tPos = new THREE.Vector3();
     const tQuat = new THREE.Quaternion();
     (Object.keys(this.partMeshes) as RagdollPartKey[]).forEach((key) => {
@@ -685,7 +685,7 @@ export class PassengerRig {
   }
 
   setFlashHighlight(active: boolean): void {
-    this.wifeVisual?.setFlashHighlight(active);
+    this.araVisual?.setFlashHighlight(active);
     for (const mat of this.materials) {
       if (mat instanceof THREE.MeshStandardMaterial) {
         mat.emissive.setHex(active ? 0xff4d6d : 0x000000);
@@ -695,7 +695,7 @@ export class PassengerRig {
   }
 
   dispose(): void {
-    this.wifeVisual?.dispose();
+    this.araVisual?.dispose();
     this.geometries.forEach((g) => g.dispose());
     this.materials.forEach((m) => m.dispose());
   }

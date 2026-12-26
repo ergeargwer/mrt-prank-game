@@ -4,12 +4,12 @@ import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.j
 import type { RagdollPartKey, Transform, Vec3 } from '../types';
 
 /**
- * Wife passenger: Ara 3D Gen model (MakeHuman CC0), optimized to
- * 11,743 tris / 5 draw calls / 737 KB in public/models/wife.glb
- * (see tools/optimize-wife-model.py). She replaces one GNM passenger;
+ * Ara passengers: Ara 3D Gen models (MakeHuman CC0), optimized with
+ * tools/optimize-ara-model.py to ~10-12k tris / 3-5 draw calls / <800 KB
+ * each in public/models/. They replace GNM passengers one-for-one;
  * physics, scoring and the 10-segment ragdoll are unchanged.
  *
- * Standing: the model's built-in Idle clip plays at her home slot.
+ * Standing: the model's built-in Idle clip plays at the home slot.
  * Ragdoll: the 10 physics segment transforms reverse-drive the mapped
  * bones (orientation delta from the pose captured at knockdown, so
  * there is no pop from Idle to bind pose). Unmapped bones (spine chain,
@@ -19,7 +19,7 @@ import type { RagdollPartKey, Transform, Vec3 } from '../types';
  * side (leftUpperArm at -x), while the model uses anatomical naming
  * (LeftArm at +x when facing +z). The map below crosses them over.
  */
-export const WIFE_BONE_MAP: Record<RagdollPartKey, string> = {
+export const ARA_BONE_MAP: Record<RagdollPartKey, string> = {
   torso: 'Hips',
   head: 'Head',
   leftUpperArm: 'RightArm',
@@ -32,31 +32,52 @@ export const WIFE_BONE_MAP: Record<RagdollPartKey, string> = {
   rightCalf: 'LeftLeg',
 };
 
-/** Spawn index that becomes the wife in every passenger-count mode. */
-export const WIFE_PASSENGER_INDEX = 6;
-export const WIFE_MASS_KG = 62;
+export interface AraPassengerSpec {
+  /** Spawn index replaced in every passenger-count mode (12/18/24). */
+  index: number;
+  /** File under public/models/. */
+  modelFile: string;
+  massKg: number;
+  label: string;
+}
 
-const MODEL_URL = `${import.meta.env.BASE_URL}models/wife.glb`;
+/**
+ * Trial set: wife + 3 Ara passengers (4 Ara + 20 GNM at 24). Indices are
+ * spread across the car and exist in the 12-passenger layout too.
+ */
+export const ARA_PASSENGERS: AraPassengerSpec[] = [
+  { index: 4, modelFile: 'passenger-b.glb', massKg: 72, label: 'commuter male' },
+  { index: 6, modelFile: 'wife.glb', massKg: 62, label: 'wife' },
+  { index: 9, modelFile: 'passenger-a.glb', massKg: 55, label: 'office female' },
+  { index: 11, modelFile: 'passenger-c.glb', massKg: 58, label: 'elder female' },
+];
+
+export function araPassengerForIndex(index: number): AraPassengerSpec | null {
+  return ARA_PASSENGERS.find((p) => p.index === index) ?? null;
+}
 
 interface LoadedModel {
   scene: THREE.Group;
   animations: THREE.AnimationClip[];
 }
 
-let modelPromise: Promise<LoadedModel> | null = null;
+const modelCache = new Map<string, Promise<LoadedModel>>();
 
-function loadModel(): Promise<LoadedModel> {
-  if (!modelPromise) {
-    modelPromise = new GLTFLoader()
-      .loadAsync(MODEL_URL)
+function loadModel(modelFile: string): Promise<LoadedModel> {
+  let promise = modelCache.get(modelFile);
+  if (!promise) {
+    const url = `${import.meta.env.BASE_URL}models/${modelFile}`;
+    promise = new GLTFLoader()
+      .loadAsync(url)
       .then((gltf) => ({ scene: gltf.scene, animations: gltf.animations }));
+    modelCache.set(modelFile, promise);
   }
-  return modelPromise;
+  return promise;
 }
 
-const PART_KEYS = Object.keys(WIFE_BONE_MAP) as RagdollPartKey[];
+const PART_KEYS = Object.keys(ARA_BONE_MAP) as RagdollPartKey[];
 
-export class WifeVisual {
+export class AraVisual {
   readonly group = new THREE.Group();
   /** True once the GLB has loaded and replaced the GNM fallback meshes. */
   ready = false;
@@ -84,6 +105,7 @@ export class WifeVisual {
   private readonly tmpVec = new THREE.Vector3();
 
   constructor(
+    private readonly modelFile: string,
     private readonly homePos: Vec3,
     private readonly homeYaw: number,
     private readonly onReady: () => void,
@@ -91,7 +113,7 @@ export class WifeVisual {
     this.group.position.set(homePos.x, homePos.y, homePos.z);
     this.group.rotation.y = homeYaw;
     if (typeof window === 'undefined') return; // tests: keep GNM fallback
-    loadModel()
+    loadModel(this.modelFile)
       .then(({ scene, animations }) => {
         if (this.disposed) return;
         const model = skeletonClone(scene) as THREE.Group;
@@ -122,8 +144,8 @@ export class WifeVisual {
       })
       .catch((err) => {
         // Keep the GNM fallback passenger visible if the model fails.
-        console.error('Failed to load wife model, keeping GNM fallback:', err);
-        modelPromise = null;
+        console.error(`Failed to load Ara model ${this.modelFile}, keeping GNM fallback:`, err);
+        modelCache.delete(this.modelFile);
       });
   }
 
@@ -185,8 +207,8 @@ export class WifeVisual {
       'rightThigh', 'rightCalf', 'leftThigh', 'leftCalf',
     ];
     for (const key of order) {
-      const bone = this.bones.get(WIFE_BONE_MAP[key]);
-      const refWorld = this.refBoneWorldQuat.get(WIFE_BONE_MAP[key]);
+      const bone = this.bones.get(ARA_BONE_MAP[key]);
+      const refWorld = this.refBoneWorldQuat.get(ARA_BONE_MAP[key]);
       if (!bone?.parent || !refWorld) continue;
       const delta = this.segmentDelta(key, transforms, this.tmpQuat);
       const targetWorld = this.tmpQuat2.copy(delta).multiply(refWorld);
@@ -242,10 +264,10 @@ export class WifeVisual {
     for (const key of PART_KEYS) {
       const r = reference[key].rotation;
       this.refSegmentQuat.set(key, new THREE.Quaternion(r.x, r.y, r.z, r.w));
-      const bone = this.bones.get(WIFE_BONE_MAP[key]);
+      const bone = this.bones.get(ARA_BONE_MAP[key]);
       if (bone) {
         this.refBoneWorldQuat.set(
-          WIFE_BONE_MAP[key],
+          ARA_BONE_MAP[key],
           bone.getWorldQuaternion(new THREE.Quaternion()),
         );
       }
