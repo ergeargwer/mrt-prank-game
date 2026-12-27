@@ -1,0 +1,56 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-161",
+    "seed": 17737,
+    "gender": 1,
+    "ageYears": 34,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.533,
+    "weight": 0.58,
+    "muscle": 0.5,
+    "skin": "young_asian_male",
+    "eyes": "darkbrown",
+    "hair": "buzz",
+    "hairColor": "#111827",
+    "hairTint": "#111827",
+    "shoes": "sneakers",
+    "carry": "straw_tote",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "uniform_shirt",
+    "bottom": "trousers",
+    "outfit": "none",
+    "garmentStyles": {
+      "uniform_shirt": {
+        "color": "#1d4ed8",
+        "pattern": "solid",
+        "color2": "#fbbf24"
+      },
+      "trousers": {
+        "color": "#a8a29e",
+        "pattern": "solid"
+      },
+      "neck_scarf": {
+        "color": "#dc2626"
+      },
+      "baseball_cap": {
+        "color": "#f97316"
+      }
+    },
+    "accessories": [
+      "neck_scarf"
+    ],
+    "hat": "baseball_cap"
+  }
+}

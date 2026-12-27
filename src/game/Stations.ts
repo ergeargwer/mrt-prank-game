@@ -108,7 +108,7 @@ const clampInt = (v: number, lo: number, hi: number): number =>
  * up to 14 each way), and the net flow steers the car toward the
  * station's target onboard count: 36-40 at 台北車站/西門/板橋/
  * 忠孝復興, ~20 at quiet termini, always within 18..maxOnboard.
- * Boarding ids are drawn from the 150-person pool excluding everyone
+ * Boarding ids are drawn from the 170-person pool excluding everyone
  * onboard and anyone who alighted within the last few stations.
  * `protectedId` (the wife) never alights.
  */

@@ -29,8 +29,8 @@ describe('rush-hour crowd simulation', () => {
     expect(targetOnboardForCrowd(1.0, 24)).toBe(24); // ?max= cap
   });
 
-  it('pool has 150 people including the wife', () => {
-    expect(PASSENGER_POOL_SIZE).toBe(150);
+  it('pool has 170 people including the wife', () => {
+    expect(PASSENGER_POOL_SIZE).toBe(170);
   });
 
   it('peak station boarding fills the car toward 36+', () => {

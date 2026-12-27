@@ -11,7 +11,11 @@ import type {
   Vec3,
 } from './types';
 import { HudOverlay, leverAction, type LeverNotch, type StationHudState } from './ui/HudOverlay';
-import { SoundEngine, shouldScream } from './audio/SoundEngine';
+import {
+  DEDICATED_VOICE_CLIPS,
+  SoundEngine,
+  shouldScream,
+} from './audio/SoundEngine';
 import {
   planExchange,
   StationJourney,
@@ -127,7 +131,7 @@ async function bootstrap() {
       protectedId: WIFE_POOL_ID,
       maxOnboard: MAX_ONBOARD_CAP,
     });
-    // Prefetch boarding models during the run (never load all 150).
+    // Prefetch boarding models during the run (never load all 170).
     for (const id of pendingPlan.boardIds) {
       const spec = araPassengerForIndex(id);
       if (spec) preloadAraModel(spec.modelFile);
@@ -318,6 +322,24 @@ async function bootstrap() {
     };
   };
 
+  // Driver-blame complaint after hard braking: a pool4 idea
+  // character aboard complains in their own dedicated line with
+  // priority (65% when one is aboard), else a generic driver line.
+  // The returned text is shown as the subtitle bubble.
+  const blameVoice = (throttleMs: number, delaySec: number) => {
+    const dedicatedLabels = passengerManager
+      .getOnboardPoolIds()
+      .map((id) => araPassengerForIndex(id)?.label ?? '')
+      .filter((label) => label in DEDICATED_VOICE_CLIPS);
+    if (dedicatedLabels.length > 0 && Math.random() < 0.65) {
+      const label =
+        dedicatedLabels[Math.floor(Math.random() * dedicatedLabels.length)];
+      const dedicated = sound.dedicatedVoice(label, delaySec, throttleMs);
+      if (dedicated) return dedicated;
+    }
+    return sound.categoryVoice('driver', undefined, throttleMs, delaySec);
+  };
+
   const triggerAction = (action: GameActionType, charge: number) => {
     if (switchingEngine || journey.phase !== 'running') return;
     const res = game.triggerAction(action, charge);
@@ -339,7 +361,7 @@ async function bootstrap() {
       sound.brakeSqueal(1);
       sound.scream(1);
       // Passengers blame the driver; a bad pile-up calls for help.
-      const blame = sound.categoryVoice('driver', undefined, 9000, 1.3);
+      const blame = blameVoice(9000, 1.3);
       if (blame) {
         window.setTimeout(() => hud.spawnSpeechBubble(
           window.innerWidth * (0.35 + Math.random() * 0.3),
@@ -356,7 +378,7 @@ async function bootstrap() {
     } else if (action === 'decelerate') {
       sound.brakeSqueal(res.charge);
       if (res.charge >= 0.75 && newlyKnocked >= 2) {
-        const blame = sound.categoryVoice('driver', undefined, 12000, 1.1);
+        const blame = blameVoice(12000, 1.1);
         if (blame) {
           window.setTimeout(() => hud.spawnSpeechBubble(
             window.innerWidth * (0.35 + Math.random() * 0.3),
@@ -598,6 +620,8 @@ async function bootstrap() {
     journey,
     game,
     passengerManager,
+    poolSize: PASSENGER_POOL_SIZE,
+    dedicatedVoiceLabels: Object.keys(DEDICATED_VOICE_CLIPS),
     exchangeLog,
     skipToStation: beginArriving,
     hud,

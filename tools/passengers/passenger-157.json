@@ -1,0 +1,44 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-157",
+    "seed": 17669,
+    "gender": 1,
+    "ageYears": 26,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.625,
+    "weight": 0.36,
+    "muscle": 0.38,
+    "skin": "young_asian_male",
+    "eyes": "darkbrown",
+    "hair": "waves",
+    "hairColor": "#0e7c86",
+    "hairTint": "#0e7c86",
+    "shoes": "shoes03",
+    "carry": "backpack",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "techwear_jacket",
+    "bottom": "trousers",
+    "outfit": "none",
+    "garmentStyles": {
+      "techwear_jacket": {
+        "color": "#212529"
+      },
+      "trousers": {
+        "color": "#111827",
+        "pattern": "solid"
+      }
+    }
+  }
+}

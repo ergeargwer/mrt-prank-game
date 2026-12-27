@@ -7,6 +7,7 @@ import type { RagdollPartKey, Transform, Vec3 } from '../types';
 import { strapGripPointAtAngle, type GripAssignment } from './GripPoints';
 import { solveArmIk } from './armIk';
 import { POOL3_META } from './pool3Meta';
+import { POOL4_META } from './pool4Meta';
 import type { BehaviorProfile } from './BehaviorVariants';
 
 /**
@@ -39,7 +40,7 @@ export const ARA_BONE_MAP: Record<RagdollPartKey, string> = {
 };
 
 export interface AraPassengerSpec {
-  /** Pool id (0..149); also the seated/phone variant seed. */
+  /** Pool id (0..169); also the seated/phone variant seed. */
   index: number;
   /** File under public/models/. */
   modelFile: string;
@@ -56,12 +57,14 @@ export interface AraPassengerSpec {
 export const WIFE_POOL_ID = 6;
 
 /**
- * Passenger pool: 150 Ara passengers (wife + 149 generated commuters
+ * Passenger pool: 170 Ara passengers (wife + 169 generated commuters
  * of all kinds, mass-produced with tools/passengers/*.json, meshopt
- * ~300 KB each, ~46 MB total on disk). 18-40 ride at once (rush
- * hour); each station exchanges a random subset so faces change per
- * station. Models load on demand (boarding ids are prefetched during
- * the preceding run), never all 150 up front. Capsule bodies remain
+ * ~300 KB each, ~52 MB total on disk). Pool4 (150..169) is the
+ * four-model idea selection (docs/model-ideas/SELECTION.md), each
+ * with 2 dedicated voice lines bound by label. 18-40 ride at once
+ * (rush hour); each station exchanges a random subset so faces change
+ * per station. Models load on demand (boarding ids are prefetched
+ * during the preceding run), never all 170 up front. Capsule bodies remain
  * only as the load-failure fallback.
  */
 // [massKg, ageYears, canSit] per pool id; ages/labels per MANIFEST.md.
@@ -109,6 +112,14 @@ export const ARA_PASSENGERS: AraPassengerSpec[] = [
   { index: 9, modelFile: 'passenger-a.glb', massKg: 55, label: 'office female', ageYears: 32, canSit: true },
   { index: 11, modelFile: 'passenger-c.glb', massKg: 58, label: 'elder female', ageYears: 68, canSit: true },
   ...POOL3_META.map(([index, massKg, ageYears, canSit, label]) => ({
+    index,
+    modelFile: `passenger-${index}.glb`,
+    massKg,
+    label,
+    ageYears,
+    canSit,
+  })),
+  ...POOL4_META.map(([index, massKg, ageYears, canSit, label]) => ({
     index,
     modelFile: `passenger-${index}.glb`,
     massKg,

@@ -171,3 +171,54 @@ canSit：true 60 名、false 42 名（backpack/parcel、鉛筆中長裙/長裙�
 - 73 號 set_clergy simplify 後 primitive 數改變、optimize-ara-model.py assert 失敗（多 ratio 皆然）
   → 改 clerical_shirt 分件＋neck_scarf＋短鬍重產；其後與 105 號（紋理主導大小）各再降 ratio 一輪壓至 <450KB。
 - 無最終失敗者；102 名全數完成，未複製舊模型，未改 src/、未 commit。
+
+## 第四池（passenger-150 … passenger-169，2026-12-27 新增）
+
+四模型 idea 選入 20 人（Astra／Carbon／agy／Grok 每家 5 人，選入理由見
+`docs/model-ideas/SELECTION.md`），同上管線（工作目錄 `~/workspace/.ara-pool4-work`，
+ara CLI 沿用第二池；seed = 15000 + index×17，asian=1）。人偶池由 150 人擴至 170 人；
+metadata `src/passengers/pool4Meta.ts`（label 含原型名，canSit 全 true，比照坐姿 >70% 方向）。
+每人 2 句專屬台詞（VoAI 國語 Classic／台語 Mosa，共 40 句扣 598 點，
+`public/audio/voices/dedicated/`，label 綁定觸發，見 SELECTION.md 語音節）。
+道具超出 Ara 參數者以服裝顏色／配件／carry 近似（蛋糕盒→parcel、提籠／琴袋→backpack、
+進香毛巾→neck_scarf、防曬面罩→visor、雨衣→亮黃外套＋open_face_helmet、圍裙→apron、
+木珠→bead_necklace、戲箱→briefcase），不做額外道具模型。
+
+| index | 標籤 | 來源 | 年齡性別 | 身高m | 三角面 | KB | primitives | 檔名 |
+|---|---|---|---|---|---|---|---|---|
+| 150 | 買菜大姐 | Astra | 48F | 1.60 | 10,065 | 300 | 3 | `passenger-150.glb` |
+| 151 | 護送蛋糕好友 | Astra | 27M | 1.74 | 9,301 | 233 | 2 | `passenger-151.glb` |
+| 152 | 書展獵書人 | Astra | 36F | 1.64 | 9,674 | 337 | 3 | `passenger-152.glb` |
+| 153 | 貓奴 | Astra | 33M | 1.70 | 9,531 | 347 | 3 | `passenger-153.glb` |
+| 154 | 搬家電扇哥 | Astra | 32M | 1.82 | 10,054 | 275 | 3 | `passenger-154.glb` |
+| 155 | 地下街練舞仔 | Carbon | 21M | 1.76 | 9,763 | 233 | 2 | `passenger-155.glb` |
+| 156 | 五分埔批貨老闆娘 | Carbon | 42F | 1.67 | 9,709 | 317 | 3 | `passenger-156.glb` |
+| 157 | 地下樂團貝斯手 | Carbon | 26M | 1.84 | 9,701 | 235 | 2 | `passenger-157.glb` |
+| 158 | 假日花市綠手指 | Carbon | 35F | 1.74 | 9,926 | 361 | 3 | `passenger-158.glb` |
+| 159 | 命理街看相師 | Carbon | 50M | 1.65 | 9,550 | 350 | 3 | `passenger-159.glb` |
+| 160 | 防曬武裝大姐 | agy | 38F | 1.63 | 9,816 | 334 | 3 | `passenger-160.glb` |
+| 161 | 進香團香客 | agy | 34M | 1.71 | 9,427 | 238 | 2 | `passenger-161.glb` |
+| 162 | 本命應援砲姐 | agy | 25F | 1.64 | 9,325 | 293 | 3 | `passenger-162.glb` |
+| 163 | 四機抓寶玩家 | agy | 39M | 1.69 | 9,576 | 317 | 3 | `passenger-163.glb` |
+| 164 | 南洋新住民姊妹 | agy | 36F | 1.67 | 9,992 | 337 | 3 | `passenger-164.glb` |
+| 165 | 夜市攤販阿財 | Grok | 42M | 1.64 | 9,893 | 257 | 2 | `passenger-165.glb` |
+| 166 | 客家擂茶老闆娘 | Grok | 46F | 1.62 | 9,606 | 319 | 3 | `passenger-166.glb` |
+| 167 | 都會原住民巴奈 | Grok | 28F | 1.75 | 10,273 | 335 | 3 | `passenger-167.glb` |
+| 168 | 布袋戲師傅阿文 | Grok | 38M | 1.71 | 9,889 | 304 | 3 | `passenger-168.glb` |
+| 169 | 雨天機車族小婷 | Grok | 31F | 1.71 | 9,691 | 214 | 2 | `passenger-169.glb` |
+
+### 第四池驗證
+
+- 20 檔齊全：全部 skins=1、animations 含 Idle、EXT_meshopt_compression（+ KHR_mesh_quantization）、
+  primitives 2–3（≤5）、三角面 9,301–10,273、每檔 214–361 KB（<450KB）。
+- 總大小 6,078,936 bytes = 6.08 MB；全池 170 人資產約 52 MB。
+- 實際身高（原始匯出 bbox Y）1.60–1.84m。
+- 分件服裝全數 `outfit:"none"`（164 南洋新住民為 female_elegantsuit01 outfit 近似奧黛）；
+  未使用 face_mask、sport_socks、set_suit_tie。
+
+### 第四池失敗/重試紀錄
+
+- 159 命理街看相師 short_beard 使原始匯出達 65,536 面，simplify error 0.005 下限卡在
+  12,749 面／474KB → 改 facialHair none（保留 wrist_beads＋aviators）重產，
+  ratio 0.26 後 9,550 面／350KB。山羊鬍近似取消，辨識靠暗紫立領衫＋佛珠＋墨鏡＋台詞。
+- 其餘 19 名首輪管線即達標（身高迭代 0 次，皆在目標 ±0.10m 內）；無最終失敗者。

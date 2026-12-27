@@ -1,0 +1,52 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-158",
+    "seed": 17686,
+    "gender": 0,
+    "ageYears": 35,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.632,
+    "weight": 0.44,
+    "muscle": 0.34,
+    "skin": "young_asian_female",
+    "eyes": "darkbrown",
+    "hair": "ponytail01",
+    "hairColor": "#5c3317",
+    "hairTint": "#5c3317",
+    "shoes": "sneakers",
+    "carry": "straw_tote",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "silk_blouse",
+    "bottom": "baggy_jeans",
+    "outfit": "none",
+    "garmentStyles": {
+      "silk_blouse": {
+        "color": "#f8f5ec",
+        "pattern": "solid"
+      },
+      "baggy_jeans": {
+        "color": "#4361ee",
+        "pattern": "denim"
+      },
+      "apron": {
+        "color": "#2d6a4f"
+      }
+    },
+    "accessories": [
+      "apron"
+    ],
+    "hat": "fedora01"
+  }
+}

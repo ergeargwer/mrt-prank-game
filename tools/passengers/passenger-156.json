@@ -1,0 +1,48 @@
+{
+  "kind": "ara-character",
+  "version": 1,
+  "params": {
+    "name": "passenger-156",
+    "seed": 17652,
+    "gender": 0,
+    "ageYears": 42,
+    "asian": 1,
+    "african": 0,
+    "caucasian": 0,
+    "height": 0.605,
+    "weight": 0.62,
+    "muscle": 0.35,
+    "skin": "middleage_asian_female",
+    "eyes": "darkbrown",
+    "hair": "rehmanpolanski_hair_bun_brown",
+    "hairColor": "#7f1d2d",
+    "hairTint": "#7f1d2d",
+    "shoes": "shoes02",
+    "carry": "parcel",
+    "detail": "low",
+    "rig": "game_lite",
+    "restPose": "A",
+    "faceShapes": false,
+    "speechShapes": false,
+    "teeth": "none",
+    "tongue": false,
+    "expression": "neutral",
+    "facialHair": "none",
+    "top": "silk_blouse",
+    "bottom": "cargo_pants",
+    "outfit": "none",
+    "garmentStyles": {
+      "silk_blouse": {
+        "color": "#1d4ed8",
+        "pattern": "solid"
+      },
+      "cargo_pants": {
+        "color": "#b08968",
+        "pattern": "solid"
+      }
+    },
+    "accessories": [
+      "sunglasses"
+    ]
+  }
+}

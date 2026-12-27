@@ -1,11 +1,14 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   ARRIVAL_JINGLE,
   CABIN_AMBIENT_CREDIT,
   CABIN_AMBIENT_FILE,
   cabinAmbientGain,
+  DEDICATED_VOICE_CLIPS,
   SoundEngine,
   parseSoundSettings,
+  pickDedicatedVoiceClip,
   pickVoiceClip,
   voiceLangWeights,
   pickZhVoice,
@@ -51,6 +54,30 @@ describe('procedural MRT sound', () => {
     }
     expect(pickVoiceClip('hit', () => 0)?.file).toBe('hit-01.mp3');
     expect(pickVoiceClip('nope')).toBeNull();
+  });
+
+  it('dedicated pool4 lines: 20 labels x 2 clips, files on disk', () => {
+    const labels = Object.keys(DEDICATED_VOICE_CLIPS);
+    expect(labels).toHaveLength(20);
+    const dedicated = Object.values(DEDICATED_VOICE_CLIPS).flat();
+    expect(dedicated).toHaveLength(40);
+    // 180 generic + 40 dedicated = 220 clips total.
+    expect(Object.values(VOICE_CLIPS).flat().length + dedicated.length).toBe(220);
+    for (const [label, clips] of Object.entries(DEDICATED_VOICE_CLIPS)) {
+      expect(clips).toHaveLength(2);
+      for (const c of clips) {
+        expect(c.file.startsWith('dedicated/passenger-1')).toBe(true);
+        expect(existsSync(`public/audio/voices/${c.file}`)).toBe(true);
+        if (c.lang === 'taigi') expect(c.translation?.length).toBeGreaterThan(0);
+      }
+      // Label binding: pick returns one of this passenger's own lines.
+      expect(clips).toContain(pickDedicatedVoiceClip(label, () => 0));
+      expect(clips).toContain(pickDedicatedVoiceClip(label, () => 0.99));
+    }
+    expect(pickDedicatedVoiceClip('上班族女')).toBeNull();
+    expect(pickDedicatedVoiceClip(undefined)).toBeNull();
+    expect(pickDedicatedVoiceClip('買菜大姐', () => 0)?.text)
+      .toBe('啊我的菜欲先落車矣！');
   });
 
   it('multilingual clips: taigi/en/ko present with translations', () => {

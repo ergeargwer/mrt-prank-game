@@ -19,7 +19,7 @@
  * AudioContext starts only after the first user interaction (browser
  * autoplay policy). Mute/volume persist in localStorage.
  */
-import { VOICE_CLIPS } from './voiceClips';
+import { DEDICATED_VOICE_CLIPS, VOICE_CLIPS } from './voiceClips';
 
 
 export interface SoundSettings {
@@ -137,11 +137,14 @@ export function pickCollisionLines(rng: () => number = Math.random): {
 }
 
 /**
- * Pre-generated voice clips, 180 lines (2026-12-27 3x expansion:
- * Mandarin VoAI, Taigi via VoAI Mosa model, English via VoAI 英文
- * style + Gemini TTS, Korean via Gemini TTS — VoAI has no Korean
- * voices; catalog auto-generated in voiceClips.ts from manifest).
- * Files in public/audio/voices/ (+ taigi/ en/ ko/), manifest there.
+ * Pre-generated voice clips, 220 lines (180 generic after the
+ * 2026-12-27 3x expansion: Mandarin VoAI, Taigi via VoAI Mosa model,
+ * English via VoAI 英文 style + Gemini TTS, Korean via Gemini TTS —
+ * VoAI has no Korean voices; plus 40 dedicated pool4 lines, 2 per
+ * idea character passenger-150..169 bound by label, Mandarin Classic
+ * / Taigi Mosa; catalog auto-generated in voiceClips.ts from manifest
+ * via tools/generate-voice-clips.mjs).
+ * Files in public/audio/voices/ (+ taigi/ en/ ko/ dedicated/), manifest there.
  * Collision/scream/
  * sheepish lines prefer these clips; SpeechSynthesis is the fallback
  * when a clip cannot load. Announce clips are staged only (not
@@ -174,7 +177,20 @@ export function voiceLangWeights(
   }
   return { zh: 55, taigi: 25, en: 10, ko: 10 };
 }
-export { VOICE_CLIPS } from './voiceClips';
+export { DEDICATED_VOICE_CLIPS, VOICE_CLIPS } from './voiceClips';
+
+/**
+ * Dedicated line for a pool4 idea character, bound by passenger
+ * label (e.g. 買菜大姐). Null for generic passengers.
+ */
+export function pickDedicatedVoiceClip(
+  label: string | undefined, rng: () => number = Math.random,
+): VoiceClip | null {
+  if (!label) return null;
+  const arr = DEDICATED_VOICE_CLIPS[label];
+  if (!arr || arr.length === 0) return null;
+  return arr[Math.min(arr.length - 1, Math.floor(rng() * arr.length))];
+}
 
 export function pickVoiceClip(
   category: string, rng: () => number = Math.random, hint?: VoiceHint,
@@ -720,7 +736,10 @@ export class SoundEngine {
       return null;
     }
     this.lastCollisionVoiceAt = now;
-    const victimClip = pickVoiceClip('hit', Math.random, hint?.victim);
+    // Pool4 idea characters scold with their own dedicated line.
+    const victimClip =
+      pickDedicatedVoiceClip(hint?.victim?.label) ??
+      pickVoiceClip('hit', Math.random, hint?.victim);
     const apologyClip = pickVoiceClip('sorry', Math.random, hint?.striker);
     const lines = {
       victim: victimClip?.text ?? pickCollisionLines().victim,
@@ -754,7 +773,9 @@ export class SoundEngine {
     const now = performance.now();
     if (now - this.lastCollisionVoiceAt < 2500) return null;
     this.lastCollisionVoiceAt = now;
-    const clip = pickVoiceClip('sheepish', Math.random, hint);
+    const clip =
+      pickDedicatedVoiceClip(hint?.label) ??
+      pickVoiceClip('sheepish', Math.random, hint);
     if (!clip) return null;
     void this.playVoiceClip(clip);
     return clip.text;
@@ -783,6 +804,27 @@ export class SoundEngine {
     this.lastCategoryVoiceAt.set(category, now);
     void this.playVoiceClip(clip, delaySec);
     return { text: clip.text, translation: clip.translation };
+  }
+
+  /**
+   * Dedicated complaint line for a pool4 idea character (by label),
+   * e.g. after emergency braking. Throttled per label; returns
+   * subtitle text + translation for bubbles.
+   */
+  dedicatedVoice(
+    label: string, delaySec = 0, throttleMs = 9000,
+  ): { text: string; translation?: string; label: string } | null {
+    if (this.settings.muted || typeof window === 'undefined') return null;
+    const clip = pickDedicatedVoiceClip(label);
+    if (!clip) return null;
+    const now = performance.now();
+    const key = `dedicated:${label}`;
+    if (now - (this.lastCategoryVoiceAt.get(key) ?? -Infinity) < throttleMs) {
+      return null;
+    }
+    this.lastCategoryVoiceAt.set(key, now);
+    void this.playVoiceClip(clip, delaySec);
+    return { text: clip.text, translation: clip.translation, label };
   }
 
   /** Test/headless hook: collision voice throttle state. */

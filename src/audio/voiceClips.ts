@@ -1,6 +1,7 @@
-// Auto-generated from public/audio/voices/manifest.json (180 clips:
-// Mandarin VoAI, Taigi VoAI Mosa, English VoAI+Gemini, Korean Gemini).
-// Regenerate after adding clips; do not hand-edit entries.
+// Auto-generated from public/audio/voices/manifest.json (220 clips:
+// 180 generic (Mandarin VoAI, Taigi VoAI Mosa, English VoAI+Gemini,
+// Korean Gemini) + 40 dedicated pool4 lines bound by passenger label).
+// Regenerate with: node tools/generate-voice-clips.mjs — do not hand-edit entries.
 import type { VoiceClip } from './SoundEngine';
 
 export const VOICE_CLIPS: Record<string, readonly VoiceClip[]> = {
@@ -203,5 +204,89 @@ export const VOICE_CLIPS: Record<string, readonly VoiceClip[]> = {
   notice: [
     { file: "notice-01.mp3", text: "請緊握扶手，站穩踏階。" },
     { file: "notice-02.mp3", text: "車廂內請勿奔跑，謝謝合作。" },
+  ],
+};
+
+/** Dedicated lines per pool4 passenger label (2 each, passenger-150..169). */
+export const DEDICATED_VOICE_CLIPS: Record<string, readonly VoiceClip[]> = {
+  "買菜大姐": [
+    { file: "dedicated/passenger-150-1.mp3", text: "啊我的菜欲先落車矣！", lang: "taigi", translation: "啊，我的菜要先下車了！" },
+    { file: "dedicated/passenger-150-2.mp3", text: "歹勢歹勢，那個菜瓜有撞到你嗎？", lang: "taigi", translation: "不好意思，那個絲瓜有撞到你嗎？" },
+  ],
+  "護送蛋糕好友": [
+    { file: "dedicated/passenger-151-1.mp3", text: "等一下等一下！這顆一千二欸！" },
+    { file: "dedicated/passenger-151-2.mp3", text: "人沒事、人沒事……草莓咧？" },
+  ],
+  "書展獵書人": [
+    { file: "dedicated/passenger-152-1.mp3", text: "啊！那本是簽名版的啦！" },
+    { file: "dedicated/passenger-152-2.mp3", text: "早知道就不要為了送袋子再買三本……" },
+  ],
+  "貓奴": [
+    { file: "dedicated/passenger-153-1.mp3", text: "沒事沒事，爸爸在，爸爸在！" },
+    { file: "dedicated/passenger-153-2.mp3", text: "牠剛剛在醫院都沒這麼緊張欸……" },
+  ],
+  "搬家電扇哥": [
+    { file: "dedicated/passenger-154-1.mp3", text: "唉……早知道就送給下一個房客。" },
+    { file: "dedicated/passenger-154-2.mp3", text: "我都搬最後一趟了，可以不要再搞我了嗎？" },
+  ],
+  "地下街練舞仔": [
+    { file: "dedicated/passenger-155-1.mp3", text: "欸這節奏，剛好卡拍！" },
+    { file: "dedicated/passenger-155-2.mp3", text: "沒跌倒啦，這是地板動作！" },
+  ],
+  "五分埔批貨老闆娘": [
+    { file: "dedicated/passenger-156-1.mp3", text: "吼，訊息差點按錯件數！" },
+    { file: "dedicated/passenger-156-2.mp3", text: "夭壽喔！這批新貨壓壞誰賠！", lang: "taigi", translation: "天啊！這批新貨壓壞誰賠！" },
+  ],
+  "地下樂團貝斯手": [
+    { file: "dedicated/passenger-157-1.mp3", text: "嘖，這煞車比鼓手還拖拍。" },
+    { file: "dedicated/passenger-157-2.mp3", text: "慘了！我的琴頸不能斷啊！" },
+  ],
+  "假日花市綠手指": [
+    { file: "dedicated/passenger-158-1.mp3", text: "欸欸，土要灑出來了啦！" },
+    { file: "dedicated/passenger-158-2.mp3", text: "人摔沒關係，葉子不能折到！" },
+  ],
+  "命理街看相師": [
+    { file: "dedicated/passenger-159-1.mp3", text: "嗯，今日驛馬星動，小顛簸。", lang: "taigi", translation: "嗯，今天驛馬星動，小顛簸。" },
+    { file: "dedicated/passenger-159-2.mp3", text: "哎呀！這煞氣來得真猛烈！", lang: "taigi", translation: "哎呀！這煞氣來得真猛烈！" },
+  ],
+  "防曬武裝大姐": [
+    { file: "dedicated/passenger-160-1.mp3", text: "哎唷喂呀！差點把我的安全帽摔破，這頂很貴內！" },
+    { file: "dedicated/passenger-160-2.mp3", text: "司機大哥！你急煞是當作在騎山路喔？驚死人啦！", lang: "taigi", translation: "司機大哥！你急煞是當作在騎山路喔？嚇死人啦！" },
+  ],
+  "進香團香客": [
+    { file: "dedicated/passenger-161-1.mp3", text: "毋通按呢晃啦！我這支進香旗剛過完香爐內！", lang: "taigi", translation: "不要這樣晃啦！我這支進香旗剛過完香爐！" },
+    { file: "dedicated/passenger-161-2.mp3", text: "免驚免驚！我有帶平安符，大家抓好有拜有保庇！", lang: "taigi", translation: "不用怕！我有帶平安符，大家抓好，有拜有保庇！" },
+  ],
+  "本命應援砲姐": [
+    { file: "dedicated/passenger-162-1.mp3", text: "等一下！我的應援棒差點飛出去，這支限量版買不到了啦！" },
+    { file: "dedicated/passenger-162-2.mp3", text: "拜託穩一點！我還在搶加場搖滾區，現在斷線我真的會哭喔！" },
+  ],
+  "四機抓寶玩家": [
+    { file: "dedicated/passenger-163-1.mp3", text: "怎麼會這樣！差點四支手機同時噴出去，我的五星頭目咧！" },
+    { file: "dedicated/passenger-163-2.mp3", text: "不要這麼急啦！我這幾條線扯斷就全部斷線了內！" },
+  ],
+  "南洋新住民姊妹": [
+    { file: "dedicated/passenger-164-1.mp3", text: "小心一點啦，我剛買的涼拌木瓜差點飛去請大家吃！" },
+    { file: "dedicated/passenger-164-2.mp3", text: "哎呀不好意思！這個車搖得比我坐船還厲害，大家抓緊喔！" },
+  ],
+  "夜市攤販阿財": [
+    { file: "dedicated/passenger-165-1.mp3", text: "袋仔咧！袋仔咧！", lang: "taigi", translation: "袋子呢！袋子呢！" },
+    { file: "dedicated/passenger-165-2.mp3", text: "唉唷，滷味要翻啦！", lang: "taigi", translation: "唉唷，滷味要翻了！" },
+  ],
+  "客家擂茶老闆娘": [
+    { file: "dedicated/passenger-166-1.mp3", text: "茶罐不要倒！不要倒！" },
+    { file: "dedicated/passenger-166-2.mp3", text: "哎喲，這車比擂缽還會轉！" },
+  ],
+  "都會原住民巴奈": [
+    { file: "dedicated/passenger-167-1.mp3", text: "抓緊！珠子要飛了！" },
+    { file: "dedicated/passenger-167-2.mp3", text: "這班車，比山路還會晃！" },
+  ],
+  "布袋戲師傅阿文": [
+    { file: "dedicated/passenger-168-1.mp3", text: "偶仔顧牢！戲箱莫翻！", lang: "taigi", translation: "戲偶顧好！戲箱不要翻！" },
+    { file: "dedicated/passenger-168-2.mp3", text: "這一晃，比出場鑼還響！", lang: "taigi", translation: "這一晃，比出場鑼還響！" },
+  ],
+  "雨天機車族小婷": [
+    { file: "dedicated/passenger-169-1.mp3", text: "帽子！帽子不要滾！" },
+    { file: "dedicated/passenger-169-2.mp3", text: "雨衣卡住了啦，等我一下！" },
   ],
 };
