@@ -4,6 +4,10 @@ import type {
   PassengerCountOption,
   PhysicsEngineType,
 } from '../types';
+import {
+  STATION_ANNOUNCE_CREDIT,
+  STATION_ANNOUNCE_SOURCE_URL,
+} from '../audio/SoundEngine';
 
 /**
  * Minimal transparent HUD (2026-12-26 user iPad feedback): no info panel,
@@ -130,6 +134,15 @@ export class HudOverlay {
     score.innerHTML = `分數 <b id="hud-score">0</b>`;
     this.root.appendChild(score);
     this.scoreEl = score.querySelector('#hud-score')!;
+
+    // Station announcement recording credit (author permission terms).
+    const credit = document.createElement('a');
+    credit.className = 'audio-credit';
+    credit.href = STATION_ANNOUNCE_SOURCE_URL;
+    credit.target = '_blank';
+    credit.rel = 'noopener noreferrer';
+    credit.textContent = STATION_ANNOUNCE_CREDIT;
+    this.root.appendChild(credit);
 
     const skip = document.createElement('button');
     skip.className = 'mini-skip';

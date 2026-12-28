@@ -131,6 +131,8 @@ async function bootstrap() {
       protectedId: WIFE_POOL_ID,
       maxOnboard: MAX_ONBOARD_CAP,
     });
+    // Prefetch next station's announcement recording during the run.
+    sound.prefetchAnnouncement(journey.nextStationIndex);
     // Prefetch boarding models during the run (never load all 170).
     for (const id of pendingPlan.boardIds) {
       const spec = araPassengerForIndex(id);
@@ -162,7 +164,7 @@ async function bootstrap() {
     if (journey.phase !== 'running') return;
     journey.phase = 'arriving';
     phaseTimer = 0;
-    sound.arriving(journey.nextStation.name);
+    sound.arriving(journey.nextStationIndex);
     sound.brakeSqueal(0.45);
     journey.arriveNext();
     mrtScene.setPlatformVisible(true);

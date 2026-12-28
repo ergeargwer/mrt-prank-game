@@ -60,5 +60,6 @@ npm run build    # TypeScript 檢查與 Vite 打包（base: './' 可直接部署
 
 ## 音效來源
 
+- 廣播錄音：@ShippoHsuVlog（Shippo Hsu 台北捷運廣播選播）— https://hippoinwindow20.github.io/trtc/index.html?tab=home （板南線 BL01–BL23 各站進站廣播，經作者授權使用，僅裁切與音量正規化，不散布原始音檔）
 - 車廂廣播環境音：PeterLin07 via Pixabay（Pixabay Content License）— https://pixabay.com/zh/sound-effects/city-taiwan-taipei-inthemassrapidtransit-inside-broadcast-mrt-h1e-st-401938/
 - 其餘音效（進站音樂、開關門、尖叫、碰撞語音等）為 Web Audio 程序合成 / TTS。

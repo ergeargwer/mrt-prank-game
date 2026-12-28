@@ -1,9 +1,13 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  announceFileForStation,
   ARRIVAL_JINGLE,
   CABIN_AMBIENT_CREDIT,
   CABIN_AMBIENT_FILE,
+  STATION_ANNOUNCE_COUNT,
+  STATION_ANNOUNCE_CREDIT,
+  STATION_ANNOUNCE_SOURCE_URL,
   cabinAmbientGain,
   DEDICATED_VOICE_CLIPS,
   SoundEngine,
@@ -184,7 +188,8 @@ describe('procedural MRT sound', () => {
       engine.unlock();
       engine.doorOpen();
       engine.doorCloseWarning();
-      engine.arriving('新埔');
+      engine.arriving(7); // 新埔 BL08
+      engine.prefetchAnnouncement(8);
       engine.departing();
       engine.scream(1);
       engine.leverClick('EB');
@@ -196,5 +201,22 @@ describe('procedural MRT sound', () => {
     }).not.toThrow();
     expect(engine.muted).toBe(false); // setVolume > 0 unmutes
     expect(engine.volume).toBe(0.5);
+  });
+
+  it('station announcements cover all 23 Bannan stations with credit', () => {
+    expect(STATION_ANNOUNCE_COUNT).toBe(23);
+    expect(announceFileForStation(0)).toBe('audio/announce/bl01.mp3'); // 頂埔
+    expect(announceFileForStation(6)).toBe('audio/announce/bl07.mp3'); // 板橋
+    expect(announceFileForStation(22)).toBe('audio/announce/bl23.mp3'); // 台北南港展覽館
+    expect(announceFileForStation(-1)).toBeNull();
+    expect(announceFileForStation(23)).toBeNull();
+    expect(announceFileForStation(1.5)).toBeNull();
+    for (let i = 0; i < STATION_ANNOUNCE_COUNT; i++) {
+      const file = announceFileForStation(i)!;
+      expect(existsSync(`public/${file}`)).toBe(true);
+    }
+    // Author permission terms: visible attribution + source link.
+    expect(STATION_ANNOUNCE_CREDIT).toContain('@ShippoHsuVlog');
+    expect(STATION_ANNOUNCE_SOURCE_URL).toContain('hippoinwindow20.github.io/trtc');
   });
 });

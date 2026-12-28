@@ -7,10 +7,16 @@
  * https://pixabay.com/zh/sound-effects/city-taiwan-taipei-inthemassrapidtransit-inside-broadcast-mrt-h1e-st-401938/
  * The file is loaded lazily and fails silently if absent.
  *
+ * Station announcements are real Taipei MRT recordings by Shippo Hsu
+ * (台北捷運廣播選播, https://hippoinwindow20.github.io/trtc/),
+ * used with the author's permission (2026-12-27, attribution
+ * required): Bannan line BL01-BL23 arrival announcements, trimmed
+ * and loudness-normalized only, originals not redistributed.
+ *
  * Sounds:
  *  - door open: two-tone chime + pneumatic hiss
  *  - door close: warning double-beep x2 + pneumatic hiss + soft thud
- *  - arriving: original jingle (no spoken announcement, user request)
+ *  - arriving: original jingle + real station announcement recording
  *  - departing: short rising chime
  *  - scream: restrained synthesized glissando voices (EB / mass fall)
  *  - ambient: low rumble + motor whine following train speed,
@@ -33,6 +39,26 @@ export const SOUND_STORAGE_KEY = 'mrt-sound-v1';
 export const CABIN_AMBIENT_FILE = 'audio/mrt-cabin-ambient.mp3';
 export const CABIN_AMBIENT_CREDIT =
   '車廂廣播環境音：PeterLin07 via Pixabay';
+/** Real Bannan-line station announcements (Shippo Hsu, with permission). */
+export const STATION_ANNOUNCE_CREDIT =
+  '廣播錄音：@ShippoHsuVlog（Shippo Hsu 台北捷運廣播選播）';
+export const STATION_ANNOUNCE_SOURCE_URL =
+  'https://hippoinwindow20.github.io/trtc/index.html?tab=home';
+/** Bannan line station count covered by announcement recordings. */
+export const STATION_ANNOUNCE_COUNT = 23;
+
+/**
+ * Announcement file for a Bannan station index (0=頂埔 BL01 ..
+ * 22=台北南港展覽館 BL23), under public/audio/announce/.
+ * Null outside the covered range.
+ */
+export function announceFileForStation(stationIndex: number): string | null {
+  if (!Number.isInteger(stationIndex)
+    || stationIndex < 0 || stationIndex >= STATION_ANNOUNCE_COUNT) {
+    return null;
+  }
+  return `audio/announce/bl${String(stationIndex + 1).padStart(2, '0')}.mp3`;
+}
 export const DEFAULT_SOUND_SETTINGS: SoundSettings = { muted: false, volume: 0.8 };
 
 const clamp01 = (v: number): number =>
@@ -147,8 +173,8 @@ export function pickCollisionLines(rng: () => number = Math.random): {
  * Files in public/audio/voices/ (+ taigi/ en/ ko/ dedicated/), manifest there.
  * Collision/scream/
  * sheepish lines prefer these clips; SpeechSynthesis is the fallback
- * when a clip cannot load. Announce clips are staged only (not
- * auto-played) pending announcement-audio licensing.
+ * when a clip cannot load. The VoAI announce clips stay staged only;
+ * station announcements use the real Shippo Hsu recordings instead.
  */
 export type VoiceLang = 'zh' | 'taigi' | 'en' | 'ko';
 export interface VoiceClip {
@@ -263,6 +289,10 @@ export class SoundEngine {
   private cabinState: 'idle' | 'loading' | 'playing' | 'missing' = 'idle';
   private voiceClipCache = new Map<string, AudioBuffer | null>();
   private voiceClipPlayed = 0;
+  /** Decoded station announcements by file; null = load failed. */
+  private announceCache = new Map<string, Promise<AudioBuffer | null>>();
+  private announceSource: AudioBufferSourceNode | null = null;
+  private lastAnnouncement: string | null = null;
   private cabinDuckUntil = 0;
   private lastSpeedKmh = 0;
 
@@ -295,6 +325,7 @@ export class SoundEngine {
     speechPrimed: boolean; voicesReady: boolean; zhVoice: string | null;
     lastSpeechError: string | null; fallbackVoiceCount: number;
     cabinAmbient: string;
+    announceCached: number; lastAnnouncement: string | null;
   } {
     let zhVoice: string | null = null;
     try {
@@ -314,6 +345,8 @@ export class SoundEngine {
       lastSpeechError: this.lastSpeechError,
       fallbackVoiceCount: this.fallbackVoiceCount,
       cabinAmbient: this.cabinState,
+      announceCached: this.announceCache.size,
+      lastAnnouncement: this.lastAnnouncement,
     };
   }
 
@@ -484,8 +517,47 @@ export class SoundEngine {
 
   // ---- Station announcements ---------------------------------------
 
-  /** Arriving: original jingle only (no spoken station announcement). */
-  arriving(_stationName?: string): void {
+  /**
+   * Fetch + decode one station announcement (cached). Resolves null
+   * on any failure so callers silently keep the jingle-only fallback.
+   * No-op before unlock (no AudioContext to decode with yet).
+   */
+  private loadAnnouncement(file: string): Promise<AudioBuffer | null> {
+    let pending = this.announceCache.get(file);
+    if (!pending) {
+      pending = (async (): Promise<AudioBuffer | null> => {
+        try {
+          if (!this.ctx) return null;
+          const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+          const res = await fetch(`${base}${file}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return await this.ctx.decodeAudioData(await res.arrayBuffer());
+        } catch {
+          return null;
+        }
+      })();
+      this.announceCache.set(file, pending);
+    }
+    return pending;
+  }
+
+  /**
+   * Prefetch the next station's announcement during the run so it
+   * plays without delay on arrival (lazy: one ~40-80KB file per
+   * station, never all 23 up front).
+   */
+  prefetchAnnouncement(stationIndex: number): void {
+    const file = announceFileForStation(stationIndex);
+    if (file && this.ctx) void this.loadAnnouncement(file);
+  }
+
+  /**
+   * Arriving: original jingle, then the real station announcement
+   * recording (Shippo Hsu) for `stationIndex`, ducking the cabin
+   * ambience underneath. Follows master mute/volume via `master`;
+   * if the recording cannot load, the jingle alone plays as before.
+   */
+  arriving(stationIndex?: number): void {
     this.duckCabin(2.2);
     if (this.ready) {
       for (const [freq, at, dur] of ARRIVAL_JINGLE) {
@@ -493,6 +565,25 @@ export class SoundEngine {
         this.tone({ freq: freq * 2, at, dur: dur * 0.7, gain: 0.03 });
       }
     }
+    const file = stationIndex === undefined
+      ? null
+      : announceFileForStation(stationIndex);
+    if (!file || !this.ctx || !this.master || this.settings.muted) return;
+    void this.loadAnnouncement(file).then((buf) => {
+      if (!buf || !this.ctx || !this.master || this.settings.muted) return;
+      // A newer arrival supersedes any announcement still playing.
+      try { this.announceSource?.stop(); } catch { /* already ended */ }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.95;
+      src.connect(g).connect(this.master);
+      const delay = 1.1; // let the jingle finish first
+      src.start(this.ctx.currentTime + delay);
+      this.announceSource = src;
+      this.lastAnnouncement = file;
+      this.duckCabin(delay + buf.duration + 0.3);
+    });
   }
 
   departing(): void {
