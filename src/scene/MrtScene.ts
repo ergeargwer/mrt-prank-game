@@ -22,6 +22,7 @@ import {
   type SignKind,
 } from './carriageTextures';
 import { BANNAN_STATIONS } from '../game/Stations';
+import { routeDisplayState, type DoorSide, type RouteDisplayState } from '../game/RouteDisplay';
 import { AD_DESIGNS, adTexture, assignAds, type AdFormat } from './ads';
 
 export interface MrtSceneContext {
@@ -32,6 +33,8 @@ export interface MrtSceneContext {
   readonly strapAngle: number;
   /** Update route map / LED / platform signs for a station. */
   setStation(currentIndex: number, direction: 1 | -1, ledText: string): void;
+  setRouteDisplay(state: RouteDisplayState): void;
+  routeDisplayDebug(): { state: RouteDisplayState | null; flashOn: boolean };
   /** Randomly re-assign the 20 ad designs to the carriage ad slots. */
   refreshAds(): void;
   /** Design ids currently shown in each ad slot (verification hook). */
@@ -367,6 +370,7 @@ export function createMrtScene(): MrtSceneContext {
   const routeMapGeos: THREE.BufferGeometry[] = [];
   const ledGeos: THREE.BufferGeometry[] = [];
   const doorLampGeos: THREE.BufferGeometry[] = [];
+  const doorSideGeos: Record<DoorSide, THREE.BufferGeometry[]> = { left: [], right: [] };
   // Sliding leaves are separate tinted meshes (one draw call each) so
   // they can part at stations; geometry is local to the leaf centre.
   const doorLeaves: Array<{ mesh: THREE.Mesh; baseX: number; dir: number }> = [];
@@ -396,6 +400,17 @@ export function createMrtScene(): MrtSceneContext {
     steelGeos.push(placed(box(DOOR_CLEAR_WIDTH, 0.012, 0.16), dx, 0.009, -1.39));
     yellowGeos.push(placed(box(DOOR_CLEAR_WIDTH, 0.008, 0.09), dx, 0.008, -1.25));
     doorLampGeos.push(placed(box(0.09, 0.09, 0.025), dx, 1.91, -CAR_HALF_WIDTH + 0.07));
+    for (const side of ['left', 'right'] as const) {
+      const sign = side === 'left' ? -1 : 1;
+      const shape = new THREE.Shape();
+      shape.moveTo(sign * 0.065, 0);
+      shape.lineTo(-sign * 0.045, 0.055);
+      shape.lineTo(-sign * 0.045, -0.055);
+      shape.closePath();
+      doorSideGeos[side].push(
+        placed(new THREE.ShapeGeometry(shape), dx + sign * 0.22, 1.91, -CAR_HALF_WIDTH + 0.085),
+      );
+    }
     steelGeos.push(tube([
       [dx - 0.75, 1.98, -1.44], [dx - 0.69, 1.98, -1.31],
       [dx + 0.69, 1.98, -1.31], [dx + 0.75, 1.98, -1.44],
@@ -403,15 +418,21 @@ export function createMrtScene(): MrtSceneContext {
     // Yellow warning strip above the doorway
     yellowGeos.push(placed(box(1.5, 0.035, 0.03), dx, 1.88, -CAR_HALF_WIDTH + 0.01));
     // Route-map strip + LED next-station board
-    routeMapGeos.push(placed(new THREE.PlaneGeometry(1.72, 0.215), dx, 2.17, -CAR_HALF_WIDTH + 0.02));
-    ledGeos.push(placed(new THREE.PlaneGeometry(1.15, 0.1), dx, 2.02, -CAR_HALF_WIDTH + 0.02));
-    darkGeos.push(placed(box(1.78, 0.27, 0.03), dx, 2.17, -CAR_HALF_WIDTH - 0.005));
-    darkGeos.push(placed(box(1.21, 0.15, 0.03), dx, 2.02, -CAR_HALF_WIDTH - 0.005));
+    routeMapGeos.push(placed(new THREE.PlaneGeometry(1.72, 0.215), dx, 2.185, -CAR_HALF_WIDTH + 0.02));
+    ledGeos.push(placed(new THREE.PlaneGeometry(1.15, 0.08), dx, 2.035, -CAR_HALF_WIDTH + 0.02));
+    darkGeos.push(placed(box(1.78, 0.25, 0.03), dx, 2.185, -CAR_HALF_WIDTH - 0.005));
+    darkGeos.push(placed(box(1.21, 0.13, 0.03), dx, 2.035, -CAR_HALF_WIDTH - 0.005));
   }
   const doorLampMat = new THREE.MeshStandardMaterial({
     color: 0x803b0a, emissive: 0xffa000, emissiveIntensity: 0,
   });
   carGroup.add(new THREE.Mesh(mergeGeometries(doorLampGeos), doorLampMat));
+  const doorSideMats = { left: doorLampMat.clone(), right: doorLampMat.clone() };
+  for (const side of ['left', 'right'] as const) {
+    const lamp = new THREE.Mesh(mergeGeometries(doorSideGeos[side]), doorSideMats[side]);
+    lamp.name = `${side}-door-indicator`;
+    carGroup.add(lamp);
+  }
 
   // ---- 5. End bulkheads with open gangways ----
   for (const sign of [-1, 1]) {
@@ -835,7 +856,7 @@ export function createMrtScene(): MrtSceneContext {
   addMerged(partitionGeos, partitionGlassMat);
   addMerged(ceilLightGeos, ceilLightMat);
 
-  const routeDyn = createDynamicTexture(1536, 192);
+  const routeDyn = createDynamicTexture(2048, 256);
   carGroup.add(
     new THREE.Mesh(
       mergeGeometries(routeMapGeos),
@@ -1023,6 +1044,42 @@ export function createMrtScene(): MrtSceneContext {
   let shakeTime = 0;
   let lastAdStation = -1;
 
+  let routeState: RouteDisplayState | null = null;
+  let displayTime = 0;
+  let displayFlashOn = true;
+
+  const redrawRouteDisplay = () => {
+    if (!routeState) return;
+    const state = routeState;
+    routeDyn.update((ctx, w, h) => drawBannanRouteMap(ctx, w, h, state, displayFlashOn));
+    const fastFlash = state.flash === 'arriving' || state.flash === 'door-warning';
+    ledDyn.update((ctx, w, h) => drawLedBoard(ctx, w, h, state.ledText, !fastFlash || displayFlashOn));
+    const intensity = displayFlashOn ? 1.5 : 0;
+    doorSideMats.left.emissiveIntensity = state.doorSide === 'left' ? intensity : 0;
+    doorSideMats.right.emissiveIntensity = state.doorSide === 'right' ? intensity : 0;
+    doorLampMat.emissiveIntensity = state.phase === 'running' || state.phase === 'departing' ? 0 : intensity;
+  };
+
+  const setRouteDisplay = (state: RouteDisplayState) => {
+    if (routeState && JSON.stringify(routeState) === JSON.stringify(state)) return;
+    const previous = routeState;
+    routeState = { ...state };
+    displayTime = 0;
+    displayFlashOn = true;
+    // Ads reshuffle once per station, including calls from the legacy API.
+    if (state.currentIndex !== lastAdStation) {
+      if (lastAdStation !== -1) refreshAds();
+      lastAdStation = state.currentIndex;
+    }
+    redrawRouteDisplay();
+    if (!previous || previous.currentIndex !== state.currentIndex
+      || previous.displayDirection !== state.displayDirection) {
+      signDyn.update((ctx, w, h) =>
+        drawPlatformSign(ctx, w, h, BANNAN_STATIONS[state.currentIndex].name, state.displayDirection),
+      );
+    }
+  };
+
   const syncStraps = (timeMs: number) => {
     strapData.forEach((s, i) => {
       const phaseOffset = Math.sin(timeMs * 0.004 + i * 0.9) * 0.025;
@@ -1047,21 +1104,13 @@ export function createMrtScene(): MrtSceneContext {
     },
     refreshAds,
     adDesignIds: () => adAssignment.map((i) => AD_DESIGNS[i].id),
+    setRouteDisplay,
+    routeDisplayDebug: () => ({ state: routeState, flashOn: displayFlashOn }),
     setStation(currentIndex: number, direction: 1 | -1, ledText: string) {
-      // Ads reshuffle once per station (setStation also fires on phase
-      // changes within the same station).
-      if (currentIndex !== lastAdStation) {
-        if (lastAdStation !== -1) refreshAds();
-        lastAdStation = currentIndex;
-      }
-      const names = BANNAN_STATIONS.map((st) => st.name);
-      routeDyn.update((ctx, w, h) =>
-        drawBannanRouteMap(ctx, w, h, names, currentIndex, direction),
-      );
-      ledDyn.update((ctx, w, h) => drawLedBoard(ctx, w, h, ledText));
-      signDyn.update((ctx, w, h) =>
-        drawPlatformSign(ctx, w, h, names[currentIndex], direction),
-      );
+      setRouteDisplay({
+        ...routeDisplayState({ stationIndex: currentIndex, direction, phase: 'running' }),
+        ledText,
+      });
     },
     setDoorOpen01(t: number) {
       const open = Math.min(1, Math.max(0, t));
@@ -1070,12 +1119,20 @@ export function createMrtScene(): MrtSceneContext {
       }
       psdLeaves[0].position.x = -open * 0.75;
       psdLeaves[1].position.x = open * 0.75;
-      doorLampMat.emissiveIntensity = open > 0 ? 1.5 : 0;
     },
     setPlatformVisible(visible: boolean) {
       platformGroup.visible = visible;
     },
     update(dt: number, speedKmh: number, accelGs: number, shakeIntensity: number) {
+      if (routeState) {
+        displayTime += dt;
+        const rate = routeState.flash === 'next' ? 2 : 4;
+        const flashOn = routeState.flash === null || Math.floor(displayTime * rate) % 2 === 0;
+        if (flashOn !== displayFlashOn) {
+          displayFlashOn = flashOn;
+          redrawRouteDisplay();
+        }
+      }
       // Scroll tunnel segments opposite to train +X travel
       const metersPerSec = speedKmh / 3.6;
       const halfSpan = TUNNEL_SPAN / 2;

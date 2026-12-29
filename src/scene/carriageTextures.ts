@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { BANNAN_STATIONS } from '../game/Stations';
+import { BANNAN_TRANSFERS, type RouteDisplayState } from '../game/RouteDisplay';
 
 /**
  * Procedural CanvasTextures for the carriage interior (floor, posters,
@@ -494,93 +496,104 @@ export function createDynamicTexture(w: number, h: number): DynamicTexture {
 
 const BANNAN_BLUE = '#0070bd';
 
-/**
- * Bannan line route strip: 23 stations, passed ones greyed, current
- * station ringed in blue with its name, direction arrow at the end
- * the train is heading toward.
- */
+/** Shared route strip, laid out in a 2048 × 256 design space. */
 export function drawBannanRouteMap(
   ctx: Ctx,
   w: number,
   h: number,
-  stationNames: string[],
-  currentIndex: number,
-  direction: 1 | -1,
+  state: RouteDisplayState,
+  flashOn: boolean,
 ): void {
+  const { currentIndex, nextIndex, displayDirection, doorSide, flash } = state;
+  const stationNames = BANNAN_STATIONS.map((station) => station.name);
+  ctx.save();
+  ctx.scale(w / 2048, h / 256);
+  ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#f4f6f7';
-  ctx.fillRect(0, 0, w, h);
+  ctx.fillRect(0, 0, 2048, 256);
   ctx.fillStyle = BANNAN_BLUE;
-  ctx.fillRect(0, 0, w, 16);
+  ctx.fillRect(0, 0, 2048, 40);
   ctx.fillStyle = '#ffffff';
-  ctx.font = `bold 15px ${FONT}`;
+  ctx.font = `bold 27px ${FONT}`;
   ctx.textAlign = 'left';
-  ctx.fillText('板南線 Bannan Line', 14, 13);
+  ctx.fillText('板南線 Bannan Line', 20, 29);
+  ctx.textAlign = 'center';
+  ctx.fillText(displayDirection === 1 ? '往 台北南港展覽館 ▶' : '◀ 往 頂埔', 1024, 29);
+  const warning = flash === 'arriving' || flash === 'door-warning';
+  ctx.fillStyle = warning && !flashOn ? '#315b78' : '#ffffff';
   ctx.textAlign = 'right';
-  ctx.fillText(direction === 1 ? '往 台北南港展覽館 ▶' : '◀ 往 頂埔', w - 14, 13);
-  ctx.textAlign = 'left';
+  ctx.fillText(doorSide === 'left' ? '◀ 左側開門' : '右側開門 ▶', 2028, 29);
 
-  const x0 = 42;
-  const x1 = w - 42;
-  const y = 58;
-  const n = stationNames.length;
-  const X = (i: number) => x0 + (i / (n - 1)) * (x1 - x0);
+  const x0 = 48;
+  const x1 = 2000;
+  const y = 72;
+  const X = (i: number) => x0 + (i / (stationNames.length - 1)) * (x1 - x0);
   ctx.strokeStyle = BANNAN_BLUE;
-  ctx.lineWidth = 9;
+  ctx.lineWidth = 8;
   ctx.beginPath();
   ctx.moveTo(x0, y);
   ctx.lineTo(x1, y);
   ctx.stroke();
-  // Passed segment greyed (behind the direction of travel).
   ctx.strokeStyle = '#b6c2ca';
   ctx.beginPath();
-  if (direction === 1) {
-    ctx.moveTo(x0, y);
-    ctx.lineTo(X(currentIndex), y);
-  } else {
-    ctx.moveTo(X(currentIndex), y);
-    ctx.lineTo(x1, y);
-  }
+  ctx.moveTo(displayDirection === 1 ? x0 : x1, y);
+  ctx.lineTo(X(currentIndex), y);
   ctx.stroke();
 
-  for (let i = 0; i < n; i++) {
-    const passed = direction === 1 ? i < currentIndex : i > currentIndex;
+  ctx.textAlign = 'center';
+  for (let i = 0; i < stationNames.length; i++) {
     const current = i === currentIndex;
-    ctx.fillStyle = current ? BANNAN_BLUE : passed ? '#c3ced4' : '#ffffff';
-    ctx.strokeStyle = current ? '#e03131' : passed ? '#93a5af' : BANNAN_BLUE;
-    ctx.lineWidth = current ? 6 : 4;
+    const passed = displayDirection === 1 ? i < currentIndex : i > currentIndex;
+    const arriving = current && flash === 'arriving';
+    const next = i === nextIndex && flash === 'next';
+    const blinking = arriving || next;
+    const transfers = BANNAN_TRANSFERS[i] ?? [];
+    const radius = transfers.length || current ? 16 : 11;
+    const signalColor = arriving ? '#e65024' : '#d97706';
+    ctx.fillStyle = blinking ? (flashOn ? signalColor : '#4d555b') : current ? BANNAN_BLUE : passed ? '#c3ced4' : '#ffffff';
+    ctx.strokeStyle = blinking ? (flashOn ? signalColor : '#4d555b') : current ? '#e03131' : passed ? '#93a5af' : BANNAN_BLUE;
+    ctx.lineWidth = current && !arriving ? 5 : 3;
     ctx.beginPath();
-    ctx.arc(X(i), y, current ? 15 : 9, 0, Math.PI * 2);
+    ctx.arc(X(i), y, radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    if (current) {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold 12px ${FONT}`;
+      ctx.fillText(String(i + 1), X(i), y + 4);
+    }
+    ctx.fillStyle = passed ? '#8a969e' : '#38566c';
+    ctx.font = `bold 15px ${FONT}`;
+    ctx.fillText(`BL${String(i + 1).padStart(2, '0')}`, X(i), 104);
+    ctx.fillStyle = blinking ? signalColor : current ? '#123a5c' : passed ? '#8a969e' : '#39454f';
+    const chars = Array.from(stationNames[i]);
+    const nameSize = chars.length <= 3 ? 27 : chars.length === 4 ? 24 : chars.length === 5 ? 20 : 16;
+    ctx.font = `${current || next ? 'bold ' : ''}${nameSize}px ${FONT}`;
+    chars.forEach((character, row) => {
+      ctx.fillText(character, X(i), 124 + row * (nameSize + 2));
+    });
+    transfers.forEach((transfer, j) => {
+      const bx = X(i) - 44 + (j % 2) * 46;
+      const by = 216 + Math.floor(j / 2) * 19;
+      ctx.fillStyle = transfer.color;
+      ctx.fillRect(bx, by, 42, 17);
+      ctx.fillStyle = transfer.code === 'Y' || transfer.code === 'O' ? '#27313a' : '#ffffff';
+      ctx.font = `bold 13px ${FONT}`;
+      ctx.fillText(transfer.code === 'TRA' || transfer.code === 'THSR' ? transfer.label : transfer.code, bx + 21, by + 13, 40);
+    });
   }
-  // Current + neighbour names (full 23 names would not fit legibly).
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#123a5c';
-  ctx.font = `bold 34px ${FONT}`;
-  const cx = Math.min(w - 130, Math.max(130, X(currentIndex)));
-  ctx.fillText(stationNames[currentIndex], cx, h - 14);
-  ctx.fillStyle = '#7a8a94';
-  ctx.font = `22px ${FONT}`;
-  const prev = stationNames[currentIndex - direction];
-  const next = stationNames[currentIndex + direction];
-  if (prev) ctx.fillText(prev, Math.max(70, X(currentIndex - direction)), 34);
-  if (next) {
-    ctx.fillStyle = BANNAN_BLUE;
-    ctx.font = `bold 24px ${FONT}`;
-    ctx.fillText(`下一站 ${next}`, Math.min(w - 110, Math.max(110, X(currentIndex + direction))), 34);
-  }
-  ctx.textAlign = 'left';
+  ctx.restore();
 }
 
 /** Orange LED board text (本站 / 下一站). */
-export function drawLedBoard(ctx: Ctx, w: number, h: number, text: string): void {
+export function drawLedBoard(ctx: Ctx, w: number, h: number, text: string, flashOn = true): void {
   ctx.fillStyle = '#0a0d10';
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#ffb020';
+  ctx.fillStyle = flashOn ? '#ffb020' : '#48351b';
   ctx.font = `bold ${Math.floor(h * 0.58)}px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, w / 2, h / 2 + 2);
+  ctx.fillText(text, w / 2, h / 2 + 2, w - 20);
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   for (let y = 0; y < h; y += 5) ctx.fillRect(0, y, w, 2);
   ctx.textAlign = 'left';

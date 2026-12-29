@@ -21,6 +21,7 @@ import {
   StationJourney,
   type ExchangePlan,
 } from './game/Stations';
+import { doorSideForStation, routeDisplayState, type DoorSide } from './game/RouteDisplay';
 import {
   araPassengerForIndex,
   PASSENGER_POOL_SIZE,
@@ -105,6 +106,8 @@ async function bootstrap() {
 
   // ---- 板南線逐站過關 journey ----
   const journey = new StationJourney();
+  let arrivalDirection: 1 | -1 | undefined;
+  let arrivalDoorSide: DoorSide | undefined;
   const segParam = Number(new URLSearchParams(window.location.search).get('seg'));
   const SEGMENT_SECONDS = Number.isFinite(segParam) && segParam >= 4 ? segParam : 26;
   const PHASE_SECONDS = {
@@ -141,15 +144,19 @@ async function bootstrap() {
   };
 
   const refreshStationSigns = () => {
-    const led =
-      journey.phase === 'running' || journey.phase === 'departing'
-        ? `下一站 ${journey.nextStation.name}`
-        : `本站 ${journey.station.name}`;
-    mrtScene.setStation(journey.stationIndex, journey.direction, led);
+    mrtScene.setRouteDisplay(routeDisplayState({
+      stationIndex: journey.stationIndex,
+      direction: journey.direction,
+      phase: journey.phase,
+      arrivalDirection,
+      arrivalDoorSide,
+    }));
   };
 
   const resetJourney = () => {
     journey.reset();
+    arrivalDirection = undefined;
+    arrivalDoorSide = undefined;
     phaseTimer = 0;
     dwellTimer = 0;
     recentAlighted = [];
@@ -162,6 +169,9 @@ async function bootstrap() {
 
   const beginArriving = () => {
     if (journey.phase !== 'running') return;
+    const target = journey.nextStationIndex;
+    arrivalDirection = journey.direction;
+    arrivalDoorSide = doorSideForStation(target, arrivalDirection);
     journey.phase = 'arriving';
     phaseTimer = 0;
     sound.arriving(journey.nextStationIndex);
@@ -211,6 +221,7 @@ async function bootstrap() {
           journey.phase = 'dwelling';
           phaseTimer = 0;
           dwellTimer = 0;
+          refreshStationSigns();
           if (pendingPlan) {
             passengerManager.beginExchange(pendingPlan);
             // Boarding/alighting squeeze: excuse-me voices.
@@ -250,6 +261,7 @@ async function bootstrap() {
           journey.phase = 'doorsClosing';
           phaseTimer = 0;
           sound.doorCloseWarning();
+          refreshStationSigns();
         }
         break;
       case 'doorsClosing': {
@@ -621,6 +633,7 @@ async function bootstrap() {
   (window as unknown as { __mrt: unknown }).__mrt = {
     journey,
     game,
+    mrtScene,
     passengerManager,
     poolSize: PASSENGER_POOL_SIZE,
     dedicatedVoiceLabels: Object.keys(DEDICATED_VOICE_CLIPS),
