@@ -31,6 +31,23 @@ function makeCanvas(
 
 const FONT = '"Noto Sans TC","Microsoft JhengHei",sans-serif';
 
+/** Fine horizontal grain for stainless steel surfaces. */
+export function brushedSteelTexture(): THREE.CanvasTexture | null {
+  return makeCanvas(512, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#c8ced1';
+    ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y++) {
+      const light = (y * 73 + 19) % 17;
+      ctx.fillStyle = `rgba(255,255,255,${light / 100})`;
+      ctx.fillRect(0, y, w, 1);
+      if (y % 7 === 0) {
+        ctx.fillStyle = 'rgba(40,50,55,0.08)';
+        ctx.fillRect(0, y, w, 1);
+      }
+    }
+  });
+}
+
 /**
  * Floor plan texture: light-grey centre aisle, darker grey-blue side
  * bands under the seats/doors (reference photo 3), tile grid, speckles,
@@ -59,10 +76,10 @@ export function floorTexture(): THREE.CanvasTexture | null {
       seed = (seed * 1103515245 + 12345) & 0x7fffffff;
       return seed / 0x7fffffff;
     };
-    for (let i = 0; i < 9000; i++) {
+    for (let i = 0; i < 18000; i++) {
       const x = rand() * w;
       const y = rand() * h;
-      ctx.fillStyle = rand() > 0.5 ? 'rgba(60,70,80,0.16)' : 'rgba(255,255,255,0.20)';
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(45,55,65,0.24)' : 'rgba(255,255,255,0.24)';
       ctx.fillRect(x, y, 2, 2);
     }
 
@@ -121,7 +138,11 @@ export function windowGlassTexture(): THREE.CanvasTexture | null {
     grad.addColorStop(1, '#0d151f');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(190,220,240,0.13)';
+    const reflection = ctx.createLinearGradient(w * 0.08, h, w * 0.62, 0);
+    reflection.addColorStop(0, 'rgba(190,220,240,0.02)');
+    reflection.addColorStop(0.5, 'rgba(190,220,240,0.23)');
+    reflection.addColorStop(1, 'rgba(190,220,240,0.02)');
+    ctx.fillStyle = reflection;
     ctx.beginPath();
     ctx.moveTo(w * 0.08, h);
     ctx.lineTo(w * 0.42, 0);

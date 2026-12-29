@@ -8,6 +8,7 @@ import {
   STRAP_XS,
 } from '../passengers/GripPoints';
 import {
+  brushedSteelTexture,
   ceilingVentTexture,
   createDynamicTexture,
   drawBannanRouteMap,
@@ -46,6 +47,13 @@ export interface MrtSceneContext {
 const CAR_HALF_LENGTH = 6.4;
 const CAR_HALF_WIDTH = 1.45;
 const CAR_HEIGHT = 2.38;
+
+export const DOOR_CLEAR_WIDTH = 1.5;
+export const DOOR_CLEAR_HEIGHT = 1.86;
+export const CAR_DIMENSIONS = {
+  length: CAR_HALF_LENGTH * 2, width: CAR_HALF_WIDTH * 2, height: CAR_HEIGHT,
+} as const;
+export const SEAT_DEPTH = 0.535;
 
 const TUNNEL_SPAN = 48;
 const TUNNEL_PILLAR_COUNT = 16;
@@ -125,7 +133,7 @@ const mapEmissive = (t: Tex) => (t ? { map: t, emissiveMap: t } : {});
 /**
  * One-piece moulded seat shell profile (reference photos: glossy teal
  * shell, dished seat pan, rolled front edge, reclined back). Shape axes:
- * x = depth from the wall (0..0.52), y = height. Extruded across the
+ * x = depth from the wall (0..0.535), y = height. Extruded across the
  * seat width, then rotated so depth runs along world z (toward +z);
  * the front cutaway row reuses it rotated 180° with a truncated back.
  */
@@ -140,9 +148,9 @@ function seatShellGeometry(backTop: number, frontRow: boolean): THREE.BufferGeom
   s.quadraticCurveTo(0.1, backTop - 0.02, 0.12, (backTop + 0.56) / 2);
   s.quadraticCurveTo(0.14, 0.56, 0.19, 0.49);
   s.quadraticCurveTo(0.23, 0.45, 0.3, 0.445); // seat-pan dish
-  s.quadraticCurveTo(0.42, 0.44, 0.495, 0.462); // front rise (seat top ≈ 0.46)
-  s.quadraticCurveTo(0.53, 0.455, 0.52, 0.4); // rolled front edge
-  s.lineTo(0.495, 0.33);
+  s.quadraticCurveTo(0.43, 0.44, 0.51, 0.462); // seat top ≈ 0.46
+  s.quadraticCurveTo(0.545, 0.455, SEAT_DEPTH, 0.4); // rolled front edge
+  s.lineTo(0.51, 0.33);
   s.quadraticCurveTo(0.3, 0.275, 0.12, 0.26);
   s.closePath();
   const geo = new THREE.ExtrudeGeometry(s, {
@@ -195,7 +203,11 @@ export function createMrtScene(): MrtSceneContext {
   // Materials (Taipei MRT palette from the reference photos)
   const wallMat = new THREE.MeshStandardMaterial({ color: 0xe9edf0, roughness: 0.55, metalness: 0.05 });
   const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x232a31, roughness: 0.5, metalness: 0.3 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0xe9eff4, roughness: 0.28, metalness: 0.35 });
+  const steelTex = brushedSteelTexture();
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0xe9eff4, roughness: 0.28, metalness: 0.35,
+    ...(steelTex ? { map: steelTex, roughnessMap: steelTex } : {}),
+  });
   const tealTrimMat = new THREE.MeshStandardMaterial({ color: 0x0e9aa8, roughness: 0.4, metalness: 0.05 });
   const seatTealMat = new THREE.MeshPhysicalMaterial({
     color: 0x1ac2d0, roughness: 0.26, metalness: 0.0, clearcoat: 0.7, clearcoatRoughness: 0.25,
@@ -204,7 +216,6 @@ export function createMrtScene(): MrtSceneContext {
     color: 0x14356e, roughness: 0.26, metalness: 0.0, clearcoat: 0.7, clearcoatRoughness: 0.25,
   });
   const pedestalMat = new THREE.MeshStandardMaterial({ color: 0x565f68, roughness: 0.7, metalness: 0.2 });
-  const doorMat = new THREE.MeshStandardMaterial({ color: 0xd4dade, roughness: 0.35, metalness: 0.45 });
   const yellowMat = new THREE.MeshStandardMaterial({ color: 0xf5be18, roughness: 0.55, metalness: 0.05 });
   const redMat = new THREE.MeshPhysicalMaterial({
     color: 0xd92b2b, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.3,
@@ -244,7 +255,6 @@ export function createMrtScene(): MrtSceneContext {
   const steelGeos: THREE.BufferGeometry[] = [];
   const tealGeos: THREE.BufferGeometry[] = [];
   const pedestalGeos: THREE.BufferGeometry[] = [];
-  const doorGeos: THREE.BufferGeometry[] = [];
   const yellowGeos: THREE.BufferGeometry[] = [];
   const glassGeos: THREE.BufferGeometry[] = [];
   const partitionGeos: THREE.BufferGeometry[] = [];
@@ -353,9 +363,10 @@ export function createMrtScene(): MrtSceneContext {
     steelGeos.push(placed(box(0.035, 0.94, 0.03), win.x, 1.4, -CAR_HALF_WIDTH + 0.01));
   }
 
-  // ---- 4. Sliding doors on the back wall (x = ±3.9, leaf top 1.92) ----
+  // ---- 4. Sliding doors on the back wall ----
   const routeMapGeos: THREE.BufferGeometry[] = [];
   const ledGeos: THREE.BufferGeometry[] = [];
+  const doorLampGeos: THREE.BufferGeometry[] = [];
   // Sliding leaves are separate tinted meshes (one draw call each) so
   // they can part at stations; geometry is local to the leaf centre.
   const doorLeaves: Array<{ mesh: THREE.Mesh; baseX: number; dir: number }> = [];
@@ -363,16 +374,16 @@ export function createMrtScene(): MrtSceneContext {
     vertexColors: true, roughness: 0.35, metalness: 0.35,
   });
   for (const dx of [-3.9, 3.9]) {
-    for (const side of [-0.36, 0.36]) {
+    for (const side of [-0.375, 0.375]) {
       const leafGeos = [
-        tinted(placed(box(0.68, 1.92, 0.06), 0, 0.96, 0), 0xd4dade),
-        tinted(placed(frameGeometry(0.46, 1.06, 0.16, 0.05), 0, 1.32, 0.035), 0x232a31),
+        tinted(placed(box(0.75, DOOR_CLEAR_HEIGHT, 0.06), 0, DOOR_CLEAR_HEIGHT / 2, 0), 0xd4dade),
+        tinted(placed(frameGeometry(0.46, 1.06, 0.16, 0.05), 0, 1.29, 0.035), 0x232a31),
         tinted(
-          placed(new THREE.ShapeGeometry(roundedRectShape(0.38, 0.98, 0.13), 24), 0, 1.32, 0.033),
+          placed(new THREE.ShapeGeometry(roundedRectShape(0.38, 0.98, 0.13), 24), 0, 1.29, 0.033),
           0x2b4256,
         ),
-        tinted(placed(box(0.03, 1.92, 0.02), Math.sign(side) * 0.325, 0.96, 0.032), 0x232a31),
-        tinted(placed(box(0.6, 0.16, 0.015), 0, 0.1, 0.035), 0xe9eff4),
+        tinted(placed(box(0.03, DOOR_CLEAR_HEIGHT, 0.02), -Math.sign(side) * 0.36, DOOR_CLEAR_HEIGHT / 2, 0.032), 0x232a31),
+        tinted(placed(box(0.67, 0.16, 0.015), 0, 0.1, 0.035), 0xe9eff4),
       ];
       const unified = leafGeos.map((g) => (g.index ? g.toNonIndexed() : g));
       const leaf = new THREE.Mesh(mergeGeometries(unified), leafMat);
@@ -381,18 +392,28 @@ export function createMrtScene(): MrtSceneContext {
       carGroup.add(leaf);
       doorLeaves.push({ mesh: leaf, baseX: dx + side, dir: Math.sign(side) });
     }
-    // Centre rubber seal where the leaves meet
-    darkGeos.push(placed(box(0.045, 1.92, 0.025), dx, 0.96, -CAR_HALF_WIDTH + 0.015));
+    // Threshold, interior warning line, lamp and horizontal grab rail.
+    steelGeos.push(placed(box(DOOR_CLEAR_WIDTH, 0.012, 0.16), dx, 0.009, -1.39));
+    yellowGeos.push(placed(box(DOOR_CLEAR_WIDTH, 0.008, 0.09), dx, 0.008, -1.25));
+    doorLampGeos.push(placed(box(0.09, 0.09, 0.025), dx, 1.91, -CAR_HALF_WIDTH + 0.07));
+    steelGeos.push(tube([
+      [dx - 0.75, 1.98, -1.44], [dx - 0.69, 1.98, -1.31],
+      [dx + 0.69, 1.98, -1.31], [dx + 0.75, 1.98, -1.44],
+    ], 0.016));
     // Yellow warning strip above the doorway
-    yellowGeos.push(placed(box(1.5, 0.055, 0.03), dx, 1.955, -CAR_HALF_WIDTH + 0.01));
+    yellowGeos.push(placed(box(1.5, 0.035, 0.03), dx, 1.88, -CAR_HALF_WIDTH + 0.01));
     // Route-map strip + LED next-station board
     routeMapGeos.push(placed(new THREE.PlaneGeometry(1.72, 0.215), dx, 2.17, -CAR_HALF_WIDTH + 0.02));
     ledGeos.push(placed(new THREE.PlaneGeometry(1.15, 0.1), dx, 2.02, -CAR_HALF_WIDTH + 0.02));
     darkGeos.push(placed(box(1.78, 0.27, 0.03), dx, 2.17, -CAR_HALF_WIDTH - 0.005));
     darkGeos.push(placed(box(1.21, 0.15, 0.03), dx, 2.02, -CAR_HALF_WIDTH - 0.005));
   }
+  const doorLampMat = new THREE.MeshStandardMaterial({
+    color: 0x803b0a, emissive: 0xffa000, emissiveIntensity: 0,
+  });
+  carGroup.add(new THREE.Mesh(mergeGeometries(doorLampGeos), doorLampMat));
 
-  // ---- 5. End bulkheads with gangway doors ----
+  // ---- 5. End bulkheads with open gangways ----
   for (const sign of [-1, 1]) {
     const ex = sign * CAR_HALF_LENGTH;
     const inward = -sign; // direction toward car centre
@@ -401,21 +422,21 @@ export function createMrtScene(): MrtSceneContext {
     }
     wallGeos.push(placed(box(0.1, 0.45, 0.92), ex, 2.15, 0));
     tealGeos.push(placed(box(0.03, 0.07, CAR_HALF_WIDTH * 2), ex + inward * 0.06, 2.325, 0));
-    // Gangway door + window + rubber bellows frame
-    doorGeos.push(placed(box(0.08, 1.92, 0.88), ex, 0.96, 0));
-    darkGeos.push(placed(frameGeometry(0.5, 0.82, 0.12, 0.05), ex + inward * 0.05, 1.36, 0, 0, inward * Math.PI / 2, 0));
-    darkGeos.push(
-      placed(new THREE.ShapeGeometry(roundedRectShape(0.44, 0.76, 0.11), 24), ex + inward * 0.042, 1.36, 0, 0, inward * Math.PI / 2, 0),
-    );
-    glassGeos.push(
-      placed(new THREE.ShapeGeometry(roundedRectShape(0.42, 0.74, 0.1), 24), ex + inward * 0.045, 1.36, 0, 0, inward * Math.PI / 2, 0),
-    );
-    for (const zs of [-0.5, 0.5]) {
-      darkGeos.push(placed(box(0.06, 2.0, 0.1), ex + inward * 0.03, 1.0, zs));
+    // Three receding rubber frames and protective metal side plates.
+    for (let layer = 0; layer < 3; layer++) {
+      const x = ex - inward * (0.08 + layer * 0.14);
+      const halfWidth = 0.49 - layer * 0.035;
+      for (const zs of [-halfWidth, halfWidth]) {
+        darkGeos.push(placed(box(0.055, 1.95 - layer * 0.08, 0.08), x, 0.98, zs));
+      }
+      darkGeos.push(placed(box(0.055, 0.08, halfWidth * 2 + 0.08), x, 1.94 - layer * 0.08, 0));
     }
-    darkGeos.push(placed(box(0.06, 0.1, 1.1), ex + inward * 0.03, 1.98, 0));
-    // Door handle + LED destination board
-    steelGeos.push(placed(box(0.04, 0.3, 0.035), ex + inward * 0.07, 1.02, 0.32));
+    for (const zs of [-0.54, 0.54]) {
+      steelGeos.push(placed(box(0.5, 1.25, 0.04), ex - inward * 0.25, 0.65, zs));
+    }
+    pedestalGeos.push(placed(box(0.5, 0.04, 0.92), ex - inward * 0.25, -0.02, 0));
+    darkGeos.push(placed(box(0.03, 1.86, 0.82), ex - inward * 0.55, 0.93, 0));
+    ceilLightGeos.push(placed(box(0.01, 0.35, 0.45), ex - inward * 0.53, 1.35, 0));
     ledGeos.push(placed(new THREE.PlaneGeometry(0.8, 0.11), ex + inward * 0.07, 2.14, 0, 0, inward * Math.PI / 2, 0));
     darkGeos.push(placed(box(0.04, 0.16, 0.86), ex + inward * 0.05, 2.14, 0));
   }
@@ -607,6 +628,16 @@ export function createMrtScene(): MrtSceneContext {
         const key = `${isPriority ? 'navy' : 'teal'}${isFront ? 'Front' : 'Back'}`;
         seatTransforms[key].push(dummy.matrix.clone());
       }
+      // Dividers sit at seams, between seated passengers.
+      for (let i = 2; i < seatCount; i += 2) {
+        const sx = bay.x - bay.len / 2 + pitch * i;
+        steelGeos.push(placed(box(0.025, 0.14, 0.3), sx, 0.55, sideSign * 1.16));
+        steelGeos.push(tube([
+          [sx, 0.48, sideSign * 1.31],
+          [sx, 0.62, sideSign * 1.31],
+          [sx, 0.62, sideSign * 1.01],
+        ], 0.012));
+      }
 
       // Physics collider for seat row (unchanged)
       staticColliders.push({
@@ -771,7 +802,9 @@ export function createMrtScene(): MrtSceneContext {
   const strapTeal = new THREE.Color(0x14b8c6);
   const strapYellow = new THREE.Color(0xf5be18); // priority-seat area
   strapData.forEach((s, i) => {
-    strapMesh.setColorAt(i, Math.abs(Math.abs(s.x) - 4.26) < 0.1 ? strapYellow : strapTeal);
+    const priority = Math.abs(Math.abs(s.x) - 4.26) < 0.1;
+    const nearDoor = Math.abs(Math.abs(s.x) - 3.9) < 1.0;
+    strapMesh.setColorAt(i, priority || nearDoor ? strapYellow : strapTeal);
   });
   if (strapMesh.instanceColor) strapMesh.instanceColor.needsUpdate = true;
   carGroup.add(strapMesh);
@@ -797,7 +830,6 @@ export function createMrtScene(): MrtSceneContext {
   addMerged(steelGeos, steelMat, { cast: true });
   addMerged(tealGeos, tealTrimMat);
   addMerged(pedestalGeos, pedestalMat, { receive: true });
-  addMerged(doorGeos, doorMat, { receive: true });
   addMerged(yellowGeos, yellowMat);
   addMerged(glassGeos, glassMat);
   addMerged(partitionGeos, partitionGlassMat);
@@ -837,11 +869,38 @@ export function createMrtScene(): MrtSceneContext {
   platformFloor.position.set(0, -0.06, -2.55);
   platformGroup.add(platformFloor);
   const platformEdge = new THREE.Mesh(
-    box(14, 0.025, 0.32),
-    new THREE.MeshStandardMaterial({ color: 0xf5be18, roughness: 0.6 }),
+    mergeGeometries([
+      tinted(placed(box(14, 0.025, 0.32), 0, 0.012, -1.72), 0xf5be18),
+      tinted(placed(box(14, 0.025, 0.055), 0, 0.012, -1.51), 0xffffff),
+    ]),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
   );
-  platformEdge.position.set(0, 0.012, -1.72);
   platformGroup.add(platformEdge);
+  // Platform screen doors: fixed panels and two groups of sliding leaves.
+  const psdFixed: THREE.BufferGeometry[] = [];
+  const psdMoving: THREE.BufferGeometry[][] = [[], []];
+  const psdPanel = (x: number, w: number, target: THREE.BufferGeometry[]) => {
+    target.push(tinted(placed(box(w, 1.8, 0.025), x, 0.94, -1.82), 0x99b7bd));
+    for (const edge of [-1, 1]) {
+      target.push(tinted(placed(box(0.035, 1.85, 0.05), x + edge * w / 2, 0.94, -1.8), 0xe9eff4));
+    }
+    target.push(tinted(placed(box(w, 0.04, 0.05), x, 1.84, -1.8), 0xe9eff4));
+  };
+  for (const dx of [-3.9, 3.9]) {
+    psdPanel(dx - 1.15, 0.8, psdFixed);
+    psdPanel(dx + 1.15, 0.8, psdFixed);
+    psdPanel(dx - 0.375, 0.75, psdMoving[0]);
+    psdPanel(dx + 0.375, 0.75, psdMoving[1]);
+  }
+  const psdMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, transparent: true, opacity: 0.38, roughness: 0.2, metalness: 0.25,
+  });
+  platformGroup.add(new THREE.Mesh(mergeGeometries(psdFixed), psdMat));
+  const psdLeaves = psdMoving.map((geos) => {
+    const mesh = new THREE.Mesh(mergeGeometries(geos), psdMat);
+    platformGroup.add(mesh);
+    return mesh;
+  });
   const platformWall = new THREE.Mesh(
     box(14, 3.4, 0.15),
     new THREE.MeshStandardMaterial({ color: 0xdfe5ea, roughness: 0.7 }),
@@ -905,11 +964,28 @@ export function createMrtScene(): MrtSceneContext {
     new THREE.MeshBasicMaterial({ color: 0x3b5370 }),
     TUNNEL_PILLAR_COUNT,
   );
+  const tunnelCable = new THREE.InstancedMesh(
+    box(2.9, 0.12, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0x52606a, roughness: 0.8 }),
+    TUNNEL_PILLAR_COUNT,
+  );
+  const tunnelSignals = new THREE.InstancedMesh(
+    box(0.13, 0.13, 0.08),
+    new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    TUNNEL_PILLAR_COUNT,
+  );
+  const tunnelMarkers = new THREE.InstancedMesh(
+    box(0.25, 0.16, 0.04),
+    new THREE.MeshBasicMaterial({ color: 0xe6edf0 }),
+    TUNNEL_PILLAR_COUNT,
+  );
   tunnelXs.forEach((_, i) => {
     tunnelLamps.setColorAt(i, new THREE.Color(i % 2 === 0 ? 0xffe4a0 : 0x4cc9f0));
+    tunnelSignals.setColorAt(i, new THREE.Color(i % 2 === 0 ? 0x20e060 : 0xff3030));
   });
   if (tunnelLamps.instanceColor) tunnelLamps.instanceColor.needsUpdate = true;
-  tunnelGroup.add(tunnelPillars, tunnelLamps, tunnelStreaks);
+  if (tunnelSignals.instanceColor) tunnelSignals.instanceColor.needsUpdate = true;
+  tunnelGroup.add(tunnelPillars, tunnelLamps, tunnelStreaks, tunnelCable, tunnelSignals, tunnelMarkers);
 
   const syncTunnel = () => {
     tunnelXs.forEach((x, i) => {
@@ -924,10 +1000,22 @@ export function createMrtScene(): MrtSceneContext {
       dummy.position.set(x + 1.4, 1.05, -4.1);
       dummy.updateMatrix();
       tunnelStreaks.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x + 1.5, 0.7, -3.9);
+      dummy.updateMatrix();
+      tunnelCable.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x + 0.35, 1.45, -3.02);
+      dummy.updateMatrix();
+      tunnelSignals.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x + 0.35, 0.95, -3.02);
+      dummy.updateMatrix();
+      tunnelMarkers.setMatrixAt(i, dummy.matrix);
     });
     tunnelPillars.instanceMatrix.needsUpdate = true;
     tunnelLamps.instanceMatrix.needsUpdate = true;
     tunnelStreaks.instanceMatrix.needsUpdate = true;
+    tunnelCable.instanceMatrix.needsUpdate = true;
+    tunnelSignals.instanceMatrix.needsUpdate = true;
+    tunnelMarkers.instanceMatrix.needsUpdate = true;
   };
 
   let strapAngle = 0;
@@ -978,8 +1066,11 @@ export function createMrtScene(): MrtSceneContext {
     setDoorOpen01(t: number) {
       const open = Math.min(1, Math.max(0, t));
       for (const leaf of doorLeaves) {
-        leaf.mesh.position.x = leaf.baseX + leaf.dir * open * 0.62;
+        leaf.mesh.position.x = leaf.baseX + leaf.dir * open * 0.75;
       }
+      psdLeaves[0].position.x = -open * 0.75;
+      psdLeaves[1].position.x = open * 0.75;
+      doorLampMat.emissiveIntensity = open > 0 ? 1.5 : 0;
     },
     setPlatformVisible(visible: boolean) {
       platformGroup.visible = visible;
