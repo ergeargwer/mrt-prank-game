@@ -497,10 +497,12 @@ export function createMrtScene(): MrtSceneContext {
     darkGeos.push(placed(box(1.26, 0.36, 0.04), win.x, 2.1, -CAR_HALF_WIDTH + 0.03));
     addAdSlot('lightbox', 1.18, 0.3, win.x, 2.1, -CAR_HALF_WIDTH + 0.055);
   }
-  // 6b. Hanging banners along the ceiling fascia (camera side)
-  for (const bx of [-4.1, 0, 4.1]) {
-    steelGeos.push(placed(box(3.5, 0.03, 0.03), bx, 2.28, 0.72));
-    addAdSlot('banner', 3.4, 0.34, bx, 2.08, 0.72);
+  // 6b. Hanging banners along the ceiling fascia (camera side).
+  // Kept clear of the door-top route maps / LED boards at x = ±3.9:
+  // banners at x = ±4.1 used to hide them completely from the camera.
+  for (const [bx, bw] of [[-5.75, 1.9], [0, 3.4], [5.75, 1.9]] as const) {
+    steelGeos.push(placed(box(bw + 0.1, 0.03, 0.03), bx, 2.28, 0.72));
+    addAdSlot('banner', bw, 0.34, bx, 2.08, 0.72);
   }
   // 6c. Vertical posters on the end bulkheads
   for (const sign of [-1, 1]) {

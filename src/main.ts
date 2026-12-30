@@ -55,7 +55,14 @@ async function bootstrap() {
   const onResize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    mrtScene.camera.aspect = w / Math.max(1, h);
+    const aspect = w / Math.max(1, h);
+    mrtScene.camera.aspect = aspect;
+    // Keep the 16:9 design horizontal field of view on narrower screens
+    // (e.g. iPad 4:3) so the door-top route maps at x = ±3.9 stay in frame.
+    const DESIGN_ASPECT = 16 / 9;
+    mrtScene.camera.fov = aspect >= DESIGN_ASPECT
+      ? 42
+      : Math.min(62, (2 * Math.atan(Math.tan((42 / 2) * Math.PI / 180) * DESIGN_ASPECT / aspect)) * 180 / Math.PI);
     mrtScene.camera.updateProjectionMatrix();
     renderer.setSize(w, h);
   };
