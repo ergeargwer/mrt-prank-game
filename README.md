@@ -1,4 +1,4 @@
-# 捷運戲弄乘客（Taipei MRT Prank Game · P0 Prototype）
+# 板南線大作戰
 
 以 Three.js + TypeScript + Vite 開發的橫式 3D 捷運車廂物理戲弄原型，內建 **Rapier3D** 與 **Jolt Physics** 雙物理引擎即時切換與壓測 HUD。
 
